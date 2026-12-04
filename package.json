@@ -1,0 +1,64 @@
+{
+  "name": "@fluxagent/tui",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "FluxAgent — native TypeScript terminal coding agent powered by the FluxOs kernel",
+  "author": "StarWardAI",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StarWardAI/FluxAgent-TUI.git"
+  },
+  "bin": {
+    "fluxagent": "dist/cli.mjs"
+  },
+  "files": [
+    "dist/"
+  ],
+  "fluxOsVersion": "1.0.1",
+  "fluxOsRevision": "501556ac920c0c26ea38d408b65b767ef560d865",
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true
+  },
+  "scripts": {
+    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
+    "build:core": "npm --prefix ../FluxOs run build",
+    "dev": "tsx src/cli.ts",
+    "build": "node build.mjs",
+    "package:release": "node scripts/package-release.mjs",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config vitest.config.mjs",
+    "smoke:pty": "node build.mjs && tsx scripts/pty-smoke.ts && tsx scripts/pty-recovery-smoke.ts"
+  },
+  "dependencies": {
+    "@fluxos/agent-runtime": "file:../FluxOs/packages/agent-runtime",
+    "@fluxos/contracts": "file:../FluxOs/packages/contracts",
+    "@fluxos/conversations": "file:../FluxOs/packages/conversations",
+    "@fluxos/extensions": "file:../FluxOs/packages/extensions",
+    "@fluxos/models": "file:../FluxOs/packages/models",
+    "@fluxos/platform": "file:../FluxOs/packages/platform",
+    "@fluxos/presentation": "file:../FluxOs/packages/presentation",
+    "@fluxos/profiles": "file:../FluxOs/packages/profiles",
+    "@fluxos/tools": "file:../FluxOs/packages/tools",
+    "chalk": "^6.0.1",
+    "marked": "^18.0.4",
+    "string-width": "^8.3.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.9",
+    "@xterm/headless": "6.0.0",
+    "esbuild": "^0.28.2",
+    "strip-ansi": "^7.1.0",
+    "tsx": "^4.22.2",
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

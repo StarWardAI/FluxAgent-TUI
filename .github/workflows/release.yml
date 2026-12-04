@@ -1,0 +1,56 @@
+name: Release Bundle
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: FluxAgent-TUI
+          persist-credentials: false
+      - name: Read pinned FluxOs revision
+        id: pin
+        working-directory: FluxAgent-TUI
+        run: echo "rev=$(node -p "require('./package.json').fluxOsRevision")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: ${{ steps.pin.outputs.rev }}
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: FluxAgent-TUI/package-lock.json
+      - name: Build FluxOs kernel
+        working-directory: FluxOs
+        run: npm ci && npm run build
+      - name: Build and package standalone FluxAgent-TUI bundle
+        working-directory: FluxAgent-TUI
+        run: |
+          npm ci
+          npm run build
+          npm run package:release
+      - name: Upload GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: FluxAgent-TUI
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-release/fluxagent-tui.tar.gz dist-release/fluxagent-tui-${TAG}.tar.gz dist-release/SHA256SUMS.txt --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "$TAG" dist-release/fluxagent-tui.tar.gz dist-release/fluxagent-tui-${TAG}.tar.gz dist-release/SHA256SUMS.txt --title "FluxAgent TUI ${TAG}" --generate-notes --repo "${GITHUB_REPOSITORY}"
+          fi

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-release/
+generated/
+coverage/
+.DS_Store
+.env
+.env.*
+*.log
+*.tgz
