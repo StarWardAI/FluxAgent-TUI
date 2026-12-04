@@ -44,22 +44,6 @@ const SLOT_DESCRIPTIONS: Record<string, { zh: string; en: string }> = {
   worker: { zh: '代码实现与修改执行子代理', en: 'Implementation worker subagent' },
 }
 
-function formatVerificationBadge(
-  status: NonNullable<SubAgentInspectSummary['receipt']>['verificationStatus'],
-  zh: boolean,
-): string {
-  switch (status) {
-    case 'verified':
-      return theme.ok(`${glyphs.tick} ${zh ? '已验证 (verified)' : 'verified'}`)
-    case 'failed':
-      return theme.error(`${glyphs.cross} ${zh ? '验证失败 (failed)' : 'failed'}`)
-    case 'stale_after_edit':
-      return theme.warning(`${glyphs.warn} ${zh ? '改动后待重验 (stale_after_edit)' : 'stale_after_edit'}`)
-    default:
-      return theme.muted(zh ? '未验证 (none)' : 'none')
-  }
-}
-
 function buildFallbackRoutingState(host: TerminalHost): SubAgentRoutingState {
   const cfg = (host as { config?: { model?: string; subAgentModels?: Record<string, string> } }).config
   const mainModel = cfg?.model ?? ''
@@ -301,9 +285,11 @@ export class SubAgentsForm implements NativeForm {
       const modelTag = item.model ? cleanModelName(plain(item.model)) : ''
       const receiptParts: string[] = []
       if (item.receipt) {
-        receiptParts.push(item.receipt.verificationStatus)
         if (item.receipt.changedFiles.length > 0) {
           receiptParts.push(zh ? `${item.receipt.changedFiles.length} 文件` : `${item.receipt.changedFiles.length} file${item.receipt.changedFiles.length === 1 ? '' : 's'}`)
+        }
+        if (item.receipt.worktree) {
+          receiptParts.push(`⎇ ${plain(item.receipt.worktree.branchName)}`)
         }
       }
       const liveElapsedMs = ACTIVE_TASK.has(item.status) && !item.endedAt && item.startedAt > 0
@@ -361,12 +347,7 @@ export class SubAgentsForm implements NativeForm {
     if (detail.receipt) {
       bodyLines.push('')
       const receipt = detail.receipt
-      const vBadge = formatVerificationBadge(receipt.verificationStatus, zh)
-      const deadEndsSuffix = receipt.deadEndsCount > 0 ? theme.muted(` · deadEnds: ${receipt.deadEndsCount}`) : ''
-      bodyLines.push(`  ${theme.heading('Receipt')} · ${theme.muted('verificationStatus:')} ${vBadge}${deadEndsSuffix}`)
-      if (receipt.verificationSummary) {
-        bodyLines.push(`  ${theme.muted('  verification: ')}${plain(receipt.verificationSummary)}`)
-      }
+      bodyLines.push(`  ${theme.heading('Receipt')}`)
       const filesList = receipt.changedFiles.length > 0 ? receipt.changedFiles.map(plain).join(', ') : (zh ? '无 (none)' : 'none')
       for (const line of wrapAnsi(`${theme.muted(`  changedFiles (${receipt.changedFiles.length}): `)}${theme.code(filesList)}`, Math.max(12, measure - 4))) {
         bodyLines.push(`  ${line}`)

@@ -1,7 +1,6 @@
 import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import { toolResultExecutionStatus, type TestVerification } from '@fluxos/contracts/toolResultData'
 import { canComputeDiff, computeHunks, type DiffLine } from '@fluxos/presentation/diffCompute'
 import { getLocale } from '../i18n'
 import { formatByteSize } from './format'
@@ -9,50 +8,39 @@ import { formatByteSize } from './format'
 const VERBS: Record<string, string> = {
   read_file: '读取', read_tool_result: '读取输出', write_file: '写入', replace_file: '写入', edit_file: '编辑',
   multi_edit: '编辑', apply_patch: '应用补丁', delete_file: '删除', list_directory: '列出', search_files: '查找文件',
-  search_content: '搜索', code_navigation: '代码导航', repo_map: '仓库骨架', flux_script: '编排脚本', web_search: '搜索网页', web_fetch: '获取网页',
+  search_content: '搜索', code_navigation: '代码导航', web_search: '搜索网页', web_fetch: '获取网页',
   run_command: '执行', read_terminal: '读取终端', write_terminal: '写入终端', kill_terminal: '结束终端',
   list_terminals: '列出终端', git_status: 'Git 状态', git_diff: 'Git diff', git_log: 'Git 日志', git_show: 'Git 查看',
   git_stage: 'Git 暂存', git_commit: 'Git 提交', git_restore: 'Git 恢复', git_revert: 'Git 回滚',
   git_create_branch: 'Git 新建分支', git_switch_branch: 'Git 切换分支', git_stash: 'Git stash', git_push: 'Git 推送',
   create_tasks: '创建任务', update_task: '更新任务', list_tasks: '列出任务', remember: '记住', forget: '忘记',
-  recall: '回忆', spawn_agent: '启动子代理', wait_agents: '等待子代理', use_skill: '使用技能',
+  spawn_agent: '启动子代理', wait_agents: '等待子代理', use_skill: '使用技能',
   swarm_plan: '规划集群', swarm_status: '集群状态', swarm_claim: '认领任务', swarm_complete: '完成集群任务', swarm_message: '集群通信',
 }
 
 const VERBS_EN: Record<string, string> = {
   read_file: 'Read', write_file: 'Write', replace_file: 'Write', edit_file: 'Update', multi_edit: 'Update',
   apply_patch: 'Patch', delete_file: 'Delete', list_directory: 'List', search_files: 'Glob', search_content: 'Search',
-  code_navigation: 'Navigate', repo_map: 'RepoMap', flux_script: 'Script',
+  code_navigation: 'Navigate',
   web_search: 'WebSearch', web_fetch: 'Fetch', run_command: 'Bash',
 }
 
 const HIDDEN_TOOLS = new Set(['set_response_mode', 'ask_user', 'notify_user', 'present_workflow'])
 const EXPLORATION_TOOLS = new Set([
-  'read_file', 'read_tool_result', 'search_content', 'search_files', 'list_directory', 'code_navigation', 'repo_map',
-  'git_status', 'git_diff', 'git_log', 'git_show', 'recall', 'list_tasks', 'list_terminals',
+  'read_file', 'read_tool_result', 'search_content', 'search_files', 'list_directory', 'code_navigation',
+  'git_status', 'git_diff', 'git_log', 'git_show', 'list_tasks', 'list_terminals',
 ])
 const INLINE_METADATA_TOOLS = new Set([
   'read_file', 'read_tool_result', 'list_directory', 'search_files', 'search_content',
-  'code_navigation', 'repo_map', 'web_search', 'web_fetch',
+  'code_navigation', 'web_search', 'web_fetch',
   'create_tasks', 'update_task', 'list_tasks',
-  'remember', 'forget', 'recall', 'use_skill',
+  'remember', 'forget', 'use_skill',
   'spawn_agent', 'wait_agents', 'kill_terminal', 'list_terminals',
   'git_stage', 'git_commit', 'git_restore', 'git_revert',
   'git_create_branch', 'git_switch_branch', 'git_stash', 'git_push',
 ])
 
-export type ExplorationCategory = 'read' | 'search' | 'list' | 'inspect' | 'memory'
-
-const READ_SHELL_BINS = new Set(['cat', 'jq', 'yq', 'strings', 'xxd', 'hexdump', 'od'])
-const SEARCH_SHELL_BINS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'fd', 'mdfind'])
-const LIST_SHELL_BINS = new Set(['ls', 'tree', 'du', 'df'])
-const INSPECT_SHELL_BINS = new Set([
-  'pwd', 'stat', 'file', 'which', 'whereis', 'type', 'realpath', 'basename', 'dirname',
-  'uname', 'whoami', 'id', 'sw_vers', 'ps', 'pgrep', 'lsof', 'otool', 'nm',
-  'shasum', 'sha256sum', 'md5', 'mdls',
-])
-const FILTER_SHELL_BINS = new Set(['cd', 'echo', 'printf', 'true', 'uniq', 'cut', 'tr', 'column', 'nl', 'less', 'more'])
-const READ_GIT_SUBCOMMANDS = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame'])
+export type ExplorationCategory = 'read' | 'search' | 'list' | 'inspect'
 
 function stripShellOuterWrapper(rawCommand: string): string {
   const trimmed = rawCommand.trim()
@@ -60,206 +48,15 @@ function stripShellOuterWrapper(rawCommand: string): string {
   return match ? match[2]!.trim() : trimmed
 }
 
-function classifyInlineInspectionScript(cmd: string): ExplorationCategory | null {
-  const withoutCd = cmd.replace(/^(?:cd\s+[^\n;&|]+\s*&&\s*)+/, '').replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+|env\s+\S+\s+)*/, '')
-  if (!/^(?:python3?|node)\s+(?:-\s*<<['"]?\w+['"]?|<<['"]?\w+['"]?|-[ce]\s+)/.test(withoutCd)) return null
-  // Reject any file write, deletion, directory mutation, subprocess launch, or network request.
-  const mutatingPattern = /open\s*\([^)\n]*,\s*(?:mode\s*=\s*)?['"](?:[wax]|[rwa]\+)|(?:\.write|\.writelines|\.write_text|\.write_bytes|\.unlink|\.rmdir)\s*\(|\b(?:writeFileSync|writeFile|appendFile|createWriteStream|rmSync|unlinkSync|mkdirSync|rmdirSync|renameSync|copyFileSync)\b|\b(?:os\.(?:remove|unlink|rmdir|removedirs|mkdir|makedirs|rename|replace|chmod|chown|system|popen|exec\w*|spawn\w*)|shutil\.(?:rmtree|move|copy\w*)|subprocess\b|child_process\b|execSync\b|spawnSync\b|urllib\.request|requests\.|httpx\.|aiohttp\b|fetch\s*\()/
-  if (mutatingPattern.test(withoutCd)) return null
-  const readsData = /\b(?:open\s*\(|read_text|read_bytes|readFileSync|os\.(?:listdir|walk|scandir)|glob\.|Path\s*\(|json\.load|re\.)/.test(withoutCd)
-  if (!readsData) return null
-  return /\b(?:re\.|glob\.|os\.walk|os\.scandir)\b|for\s+\w+\s+in\s+\[/.test(withoutCd) ? 'search' : 'read'
-}
-
-function splitUnquotedShellSegments(cmd: string): string[] {
-  const segments: string[] = []
-  let current = ''
-  let quote: "'" | '"' | null = null
-  for (let i = 0; i < cmd.length; i++) {
-    const ch = cmd[i]!
-    if (quote) {
-      current += ch
-      if (ch === '\\' && quote === '"' && i + 1 < cmd.length) {
-        current += cmd[++i]!
-      } else if (ch === quote) {
-        quote = null
-      }
-      continue
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch
-      current += ch
-      continue
-    }
-    if ((ch === '&' && cmd[i + 1] === '&') || (ch === '|' && cmd[i + 1] === '|')) {
-      if (current.trim()) segments.push(current.trim())
-      current = ''
-      i++
-      continue
-    }
-    if (ch === ';' || ch === '|' || ch === '\n') {
-      if (current.trim()) segments.push(current.trim())
-      current = ''
-      continue
-    }
-    current += ch
-  }
-  if (current.trim()) segments.push(current.trim())
-  return segments
-}
-
-/**
- * Classifies single or compound read/search/list shell inspections (including safe pipelines like
- * `ls | grep | head`, `cd dir && ls`, `2>/dev/null` redirects, and read-only Python/Node one-liners),
- * modelled on Codex CLI `shell-command/src/parse_command.rs` & Claude Code `isSearchOrReadCommand`.
- */
-function classifyReadOnlyShellCommand(rawCommand: string): ExplorationCategory | null {
-  const cmd = stripShellOuterWrapper(rawCommand)
-  if (!cmd) return null
-
-  const inlineScriptCategory = classifyInlineInspectionScript(cmd)
-  if (inlineScriptCategory) return inlineScriptCategory
-
-  if (cmd.includes('<<')) return null
-  // Strip single/double quoted strings to inspect shell operators safely.
-  const unquoted = cmd
-    .replace(/'[^']*'/g, "''")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-  if (unquoted.includes('`') || unquoted.includes('$(')) return null
-
-  // Remove benign fd redirects (`2>/dev/null`, `&>/dev/null`, `>/dev/null`, `2>&1`, `1>&2`, `</dev/null`).
-  const strippedRedirects = unquoted
-    .replace(/(?:[012&]?>\s*\/dev\/null|2>&1|1>&2|<\s*\/dev\/null)/g, ' ')
-  // Any remaining `>` writes or truncates a file -> not read-only!
-  if (strippedRedirects.includes('>')) return null
-
-  const segments = splitUnquotedShellSegments(cmd)
-  if (!segments.length) return null
-
-  const categories = new Set<ExplorationCategory>()
-  for (const rawSeg of segments) {
-    const cleanedSeg = rawSeg
-      .replace(/^[()\s]+|[()\s]+$/g, '')
-      .replace(/(?:[012&]?>\s*\/dev\/null|2>&1|1>&2|<\s*\/dev\/null)/g, ' ')
-      .trim()
-    if (!cleanedSeg) continue
-    const tokens = cleanedSeg.split(/\s+/).filter(Boolean)
-    let idx = 0
-    while (idx < tokens.length) {
-      const tok = tokens[idx]!
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok) || tok === 'env' || tok === 'nice' || tok === 'command' || tok === 'builtin') {
-        idx++
-        continue
-      }
-      if (tok === 'timeout') {
-        idx++
-        while (idx < tokens.length && tokens[idx]!.startsWith('-')) {
-          const flag = tokens[idx]!
-          idx++
-          if ((flag === '-k' || flag === '-s') && idx < tokens.length) idx++
-        }
-        if (idx < tokens.length && /^\d/.test(tokens[idx]!)) idx++
-        continue
-      }
-      break
-    }
-    if (idx >= tokens.length) continue
-    const bin = tokens[idx]!.replace(/^[()]+/, '').replace(/^\/(?:usr\/local\/|usr\/|opt\/homebrew\/)?bin\//, '')
-    const rest = tokens.slice(idx + 1)
-    if (!bin) continue
-
-    if (FILTER_SHELL_BINS.has(bin)) continue
-    if (bin === 'wc') {
-      const hasFileOperand = rest.some(t => !t.startsWith('-'))
-      if (hasFileOperand) categories.add('inspect')
-      continue
-    }
-    if (bin === 'sort') {
-      if (rest.some(t => t === '-o' || t.startsWith('--output'))) return null
-      continue
-    }
-    if (bin === 'head' || bin === 'tail') {
-      if (bin === 'tail' && rest.some(t => t === '-f' || t === '-F' || t === '--follow')) return null
-      // Bare `head -30` / `head -n 20` acts as a pipe formatter; `head file.txt` is a file read.
-      const hasFileOperand = rest.some((t, i) => !t.startsWith('-') && !(i > 0 && /^-[nc]$/.test(rest[i - 1]!)))
-      if (hasFileOperand) categories.add('read')
-      continue
-    }
-    if (rest.length === 1 && (rest[0] === '--version' || rest[0] === '-v' || rest[0] === '-V' || rest[0] === '--help')) {
-      categories.add('inspect')
-      continue
-    }
-    if (READ_SHELL_BINS.has(bin)) { categories.add('read'); continue }
-    if (SEARCH_SHELL_BINS.has(bin)) { categories.add('search'); continue }
-    if (LIST_SHELL_BINS.has(bin)) { categories.add('list'); continue }
-    if (INSPECT_SHELL_BINS.has(bin)) { categories.add('inspect'); continue }
-    if (bin === 'find') {
-      const mutating = rest.some(t => /^-(?:delete|exec|execdir|ok|okdir|fprint|fls)/.test(t))
-      if (mutating) return null
-      categories.add('search')
-      continue
-    }
-    if (bin === 'sed') {
-      const hasPrintOnly = rest.some(t => t === '-n' || /^-[A-Za-z]*n/.test(t))
-      const hasInPlace = rest.some(t => t === '-i' || t.startsWith('--in-place') || /^-[A-Za-z]*i/.test(t))
-      if (!hasPrintOnly || hasInPlace) return null
-      categories.add('read')
-      continue
-    }
-    if (bin === 'awk') {
-      if (/system\s*\(|>\s*['"]/.test(cleanedSeg)) return null
-      categories.add('search')
-      continue
-    }
-    if (bin === 'plutil') {
-      if (rest.some(t => t === '-p' || t === '-lint')) { categories.add('read'); continue }
-      return null
-    }
-    if (bin === 'defaults') {
-      if (rest[0] === 'read') { categories.add('read'); continue }
-      return null
-    }
-    if (bin === 'git') {
-      const sub = rest.find(t => !t.startsWith('-'))
-      if (!sub) return null
-      if (READ_GIT_SUBCOMMANDS.has(sub)) { categories.add('inspect'); continue }
-      if (sub === 'branch') {
-        const subIdx = rest.indexOf(sub)
-        const mutatesBranch = rest.slice(subIdx + 1).some(t => /^-(?:[dDmMcC]|-delete|-move|-copy)/.test(t) || !t.startsWith('-'))
-        if (mutatesBranch) return null
-        categories.add('inspect')
-        continue
-      }
-      return null
-    }
-    return null
-  }
-
-  if (!categories.size) return null
-  if (categories.has('search')) return 'search'
-  if (categories.has('read')) return 'read'
-  if (categories.has('list')) return 'list'
-  return 'inspect'
-}
-
-export function isBenignExplorationExit(call: ToolCall, result: ToolResult | undefined): boolean {
-  if (!result || call.name !== 'run_command') return false
-  if (!classifyExplorationCall(call)) return false
-  const data = result.data
-  if (data?.kind !== 'command') return false
-  return data.process?.state === 'exited' && data.process.exitCode === 1 && !(data.stderr ?? '').trim()
+export function isBenignExplorationExit(_call: ToolCall, _result: ToolResult | undefined): boolean {
+  return false
 }
 
 export function classifyExplorationCall(call: ToolCall): ExplorationCategory | null {
   if (call.name === 'read_file' || call.name === 'read_tool_result') return 'read'
   if (call.name === 'search_content' || call.name === 'search_files' || call.name === 'code_navigation') return 'search'
   if (call.name === 'list_directory') return 'list'
-  if (call.name === 'recall') return 'memory'
   if (EXPLORATION_TOOLS.has(call.name)) return 'inspect'
-  if (call.name === 'run_command') {
-    const cmd = typeof call.arguments.command === 'string' ? call.arguments.command : ''
-    return classifyReadOnlyShellCommand(cmd)
-  }
   return null
 }
 
@@ -320,54 +117,13 @@ export function formatDisplayPath(rawPath: string, workspacePath?: string): stri
   return trimmed
 }
 
-/** Extracts a concise, human-scannable target for exploration items (hiding `2>/dev/null | head`, heredoc bodies, etc.). */
+/** Extracts a concise, human-scannable target for exploration items. */
 export function compactExplorationTarget(call: ToolCall, workspacePath?: string): string {
-  if (call.name !== 'run_command') {
-    const raw = toolTarget(call, workspacePath)
-    return call.name === 'search_content' && raw ? `"${oneLine(raw, 48)}"` : compactPathMiddle(raw, 54)
+  if (call.name === 'run_command') {
+    return oneLine(compactShellHeaderTarget(stringArg(call, 'command') ?? '').head, 56)
   }
-  const rawCmd = stripShellOuterWrapper(stringArg(call, 'command') ?? '')
-  if (!rawCmd) return ''
-  const withoutCd = rawCmd.replace(/^(?:cd\s+([^\n;&|]+)\s*&&\s*)+/, '').trim()
-  const cdMatch = /^cd\s+([^\n;&|]+)\s*&&/.exec(rawCmd)
-  const cdDir = cdMatch?.[1]?.trim().replace(/^['"]|['"]$/g, '')
-
-  if (/^(?:env\s+\S+\s+)*(?:python3?|node)\b/.test(withoutCd)) {
-    const runner = withoutCd.match(/\b(python3?|node)\b/)?.[1] ?? 'python3'
-    const fileMatch = /(?:p\s*=\s*|open\s*\(\s*|Path\s*\(\s*|readFileSync\s*\(\s*)(['"])([^'"]+\.[A-Za-z0-9]+)\1/.exec(withoutCd)
-    if (fileMatch?.[2]) {
-      const shortFile = compactPathMiddle(formatDisplayPath(fileMatch[2], workspacePath), 42)
-      return `${runner} · ${shortFile}`
-    }
-    return english() ? `${runner} inspection` : `${runner} 检索脚本`
-  }
-
-  const sedMatch = /^sed\s+-n\s+['"]?([^'"]+)['"]?\s+([^\s;|&]+)/.exec(withoutCd)
-  if (sedMatch?.[2]) {
-    const cleanPath = sedMatch[2].replace(/^['"]|['"]$/g, '')
-    return compactPathMiddle(formatDisplayPath(cleanPath, workspacePath), 54)
-  }
-
-  const segments = splitUnquotedShellSegments(withoutCd)
-    .map(seg => seg.replace(/^[()\s]+|[()\s]+$/g, '').replace(/(?:[012&]?>\s*\/dev\/null|2>&1|1>&2|<\s*\/dev\/null)/g, '').trim())
-    .filter(seg => seg && !/^(?:head|tail|wc|sort|uniq|cut|tr|echo|printf|true)\b/.test(seg))
-
-  const searchSeg = segments.find(seg => /\b(?:rg|grep|egrep|fgrep|find)\b/.test(seg))
-  const primary = searchSeg ?? segments[0] ?? withoutCd.split('\n')[0]!
-  const grepQuote = /\b(?:rg|grep|egrep|fgrep)\b(?:\s+-[A-Za-z0-9-]+)*\s+(['"])([^'"]{1,80})\1/.exec(primary)
-  if (grepQuote?.[2]) return `"${oneLine(grepQuote[2], 42)}"`
-
-  const lsMatch = /^ls(?:\s+-[A-Za-z0-9-]+)*\s+([^\s;|&'"*]+)/.exec(primary)
-  if (lsMatch?.[1]) return compactPathMiddle(formatDisplayPath(lsMatch[1], workspacePath), 48)
-  if (/^ls\b/.test(primary) && cdDir) return compactPathMiddle(formatDisplayPath(cdDir, workspacePath), 48)
-
-  const findName = /\bfind\s+([^\s-]+).*?-i?name\s+(['"]?)([^'"\s]+)\2/.exec(primary)
-  if (findName?.[3]) {
-    const scope = findName[1] && findName[1] !== '.' ? ` · ${compactPathMiddle(formatDisplayPath(findName[1], workspacePath), 28)}` : ''
-    return `${findName[3]}${scope}`
-  }
-
-  return oneLine(primary, 56)
+  const raw = toolTarget(call, workspacePath)
+  return call.name === 'search_content' && raw ? `"${oneLine(raw, 48)}"` : compactPathMiddle(raw, 54)
 }
 
 /** Keeps collapsed shell execution headers to line 1 only (never flattening multiline heredocs onto row 1). */
@@ -410,34 +166,12 @@ function countLines(text: string): number {
 export function toolResultFailed(result: ToolResult): boolean {
   if (result.isError) return true
   const data = result.data
-  if (data?.kind === 'command' && data.verification) return toolResultExecutionStatus(result) === 'failed'
   return data?.kind === 'command' && data.process?.state === 'exited' && typeof data.process.exitCode === 'number'
     && !(data.expectedExitCodes ?? [0]).includes(data.process.exitCode)
 }
 
-const TEST_STATUS = {
-  passed: ['Tests passed', '测试通过'],
-  failed: ['Tests failed', '测试失败'],
-  no_tests: ['No tests ran', '未运行测试'],
-  unconfirmed: ['Tests unconfirmed', '测试结果未确认'],
-  interrupted: ['Tests interrupted', '测试已中断'],
-} satisfies Record<TestVerification['status'], [string, string]>
-
-function testReceiptSummary(verification: TestVerification): string {
-  const locale = english() ? 0 : 1
-  const label = TEST_STATUS[verification.status][locale]
-  const counts = verification.counts
-  const summary = counts?.total ? `${label} · ${counts.passed}/${counts.total}` : label
-  const collectionErrors = verification.runner === 'pytest' ? counts?.failedSuites : undefined
-  if (!collectionErrors) return summary
-  return `${summary} · ${locale === 0 ? 'Collection errors · ' + collectionErrors : collectionErrors + ' 处收集错误'}`
-}
-
 export function toolResultSummary(call: ToolCall, result: ToolResult): { text: string; tone: 'ok' | 'error' | 'muted' } {
   const data = result.data
-  if (data?.kind === 'command' && data.verification) {
-    return { text: testReceiptSummary(data.verification), tone: toolResultFailed(result) ? 'error' : 'muted' }
-  }
   if (result.isError) {
     const first = sanitizeTerminalText(result.output).split('\n').find(line => line.trim()) ?? (english() ? 'failed' : '失败')
     return { text: oneLine(first.replace(/^Error(?: \([^)]*\))?:\s*/, ''), 100), tone: 'error' }
@@ -728,14 +462,6 @@ export function toolEvidenceOutput(_call: ToolCall, result: ToolResult): string 
   const data = result.data
   if (data?.kind !== 'command') return result.output
   const parts: string[] = []
-  if (data.verification) {
-    parts.push(testReceiptSummary(data.verification))
-    for (const failure of data.verification.failures ?? []) {
-      const location = failure.path && (failure.line ? `${failure.path}:${failure.line}` : failure.path)
-      const detail = [location, failure.name].filter(Boolean).join(' · ')
-      if (detail) parts.push(detail)
-    }
-  }
   const stdout = data.stdout ? data.stdout.replace(/\n$/, '') : ''
   const stderr = data.stderr ? data.stderr.replace(/\n$/, '') : ''
   if (stdout) parts.push(stdout)

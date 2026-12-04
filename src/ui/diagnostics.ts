@@ -1,5 +1,4 @@
 import chalk from 'chalk'
-import type { FactLedgerSnapshot } from '@fluxos/agent-runtime/factLedger'
 import type { ReasoningEffort } from '@fluxos/contracts/agentTypes'
 import type { HostStatus, MemoryFile, McpServerStatus, ProjectMcpTrust } from '../host/terminalHost.js'
 import { getLocale } from '../i18n.js'
@@ -13,7 +12,6 @@ interface ContextVisualInput {
   readonly memoryFiles: readonly MemoryFile[]
   readonly transcript: TranscriptState
   readonly compactedSegments: number
-  readonly factLedger?: FactLedgerSnapshot
   readonly width: number
 }
 
@@ -98,29 +96,6 @@ export function renderContextVisualization(input: ContextVisualInput): string {
         : `Cumulative I/O: ${usage.input.toLocaleString()} in · ${usage.output.toLocaleString()} out${compactedSegments > 0 ? ` · ${compactedSegments} compacted segment(s)` : ''}`,
     ),
   ]
-
-  if (input.factLedger) {
-    const ledger = input.factLedger
-    const vState = ledger.verification.status
-    const vBadge = vState === 'verified'
-      ? theme.ok(zh ? `${glyphs.tick} 已验证最新` : `${glyphs.tick} verified`)
-      : vState === 'stale_after_edit'
-        ? theme.warning(zh ? `${glyphs.warn} 改后待重验 (${ledger.verification.dirtyFilesSinceVerify.length} 文件)` : `${glyphs.warn} stale after edit (${ledger.verification.dirtyFilesSinceVerify.length})`)
-        : vState === 'failed'
-          ? theme.error(zh ? `${glyphs.cross} 验证未通过` : `${glyphs.cross} failed`)
-          : theme.muted(zh ? '未运行验证' : 'unverified')
-    rows.push(
-      '',
-      zh
-        ? `${theme.heading('事实账本 (FactLedger)')} ${theme.muted('·')} 验证状态 ${vBadge}`
-        : `${theme.heading('FactLedger')} ${theme.muted('·')} Verification ${vBadge}`,
-      theme.muted(
-        zh
-          ? `已锁定约束 ${ledger.charter.constraints.length} 条 · 本轮已改文件 ${ledger.mutatedCodeFilesInRun.length} 个 · 失败避坑记录 ${ledger.deadEnds.length} 条`
-          : `Pinned constraints: ${ledger.charter.constraints.length} · Modified files: ${ledger.mutatedCodeFilesInRun.length} · Dead-ends: ${ledger.deadEnds.length}`,
-      ),
-    )
-  }
 
   return rows.join('\n')
 }

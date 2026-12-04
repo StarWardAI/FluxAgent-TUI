@@ -174,7 +174,7 @@ export class ResumeForm implements NativeForm {
         return pairedLine(`${indicator} ${isSelected ? theme.focusBold(stripAnsi(baseTitle)) : baseTitle}`, compactMeta, tableW)
       }
 
-      // Build padded Session Title cell (with disambiguating topicHint if title was just "hi"/"你好")
+      // Build padded Session Title cell (with optional topicHint)
       const badgeWidth = displayWidth(activeTag)
       const innerTitleBudget = Math.max(6, titleW - badgeWidth)
       const fittedMain = truncateAnsi(rawTitle, innerTitleBudget, '…')

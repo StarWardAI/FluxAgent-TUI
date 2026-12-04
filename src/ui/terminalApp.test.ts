@@ -607,7 +607,7 @@ describe('project MCP trust', () => {
     expect(host.projectMcp().untrusted.map(item => item.name)).toEqual(['repo'])
   })
 
-  it('manages OS sandbox network modes, localhost binding, and domain allowlist via /sandbox (SPEC-26 & SPEC-27)', async () => {
+  it('manages OS sandbox network modes, localhost binding, and domain allowlist via /sandbox', async () => {
     expect(matchCommands('sand').map(cmd => cmd.name)).toContain('sandbox')
     expect(matchCommands('hook').map(cmd => cmd.name)).toContain('hooks')
 
@@ -615,7 +615,7 @@ describe('project MCP trust', () => {
     const app = mount(host)
     await until(app.lastFrame, frame => frame.includes('输入问题开始'))
 
-    // Default SPEC-26 status: network.mode = allowlist, allowLocalBinding = true
+    // Default sandbox status: network.mode = allowlist, allowLocalBinding = true
     await type(app.stdin, '/sandbox')
     app.stdin.write('\r')
     const statusFrame = await until(app.all, frame => frame.includes('network.mode') && frame.includes('allowlist'))
@@ -646,7 +646,7 @@ describe('project MCP trust', () => {
     expect(host.sandboxState().config.network.mode).toBe('allowlist')
   })
 
-  it('lists, trusts, and reloads user & project lifecycle hooks via /hooks (SPEC-27 §2.4)', async () => {
+  it('lists, trusts, and reloads user & project lifecycle hooks via /hooks', async () => {
     const projectHooksPath = join(root, 'workspace', '.fluxagent', 'hooks.json')
     mkdirSync(join(root, 'workspace', '.fluxagent'), { recursive: true })
     writeFileSync(
@@ -655,7 +655,7 @@ describe('project MCP trust', () => {
         hooks: {
           PreToolUse: [{
             matcher: 'run_command',
-            hooks: [{ type: 'flux_script', code: 'return {}' }],
+            hooks: [{ type: 'command', command: 'echo project-hook' }],
           }],
         },
       }),
@@ -668,7 +668,7 @@ describe('project MCP trust', () => {
       JSON.stringify({
         hooks: {
           SessionStart: [{
-            hooks: [{ type: 'flux_script', code: 'return {}' }],
+            hooks: [{ type: 'command', command: 'echo user-hook' }],
           }],
         },
       }),

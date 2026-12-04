@@ -173,9 +173,6 @@ export async function listConversations(deps: {
     return win
   }
 
-  const isTrivialGreeting = (text: string): boolean =>
-    /^(?:hi|hello|hey|yo|你好|您好|在吗|嗨|哈喽|测试|test)[!！。.,?？~\s]*$/i.test(text.trim())
-
   let repository: ConversationRepositoryV2 | undefined
   const getRepo = () => (repository ??= new ConversationRepositoryV2(deps.storage.conversationsV2Root))
 
@@ -190,8 +187,9 @@ export async function listConversations(deps: {
         .filter(turn => turn.role === 'user' && !turn.metadata?.internal)
         .map(turn => splitShellContext(turn.content).text.trim())
         .filter(Boolean)
-      const topicHint = meta.titleSource !== 'custom' && isTrivialGreeting(meta.title)
-        ? cleanPreviewSnippet(userMessages.find(msg => !isTrivialGreeting(msg)) ?? '', 64) || undefined
+      const firstUserSnippet = cleanPreviewSnippet(userMessages[0] ?? '', 64)
+      const topicHint = meta.titleSource !== 'custom' && firstUserSnippet && firstUserSnippet !== meta.title.trim()
+        ? firstUserSnippet
         : undefined
       const lastTurn = [...turns]
         .reverse()
@@ -264,8 +262,9 @@ export async function listConversations(deps: {
             const rt = projection.turns[i]?.metadata?.runtimeContext as { git?: { branch?: string } } | undefined
             if (rt?.git?.branch) { gitBranch = rt.git.branch; break }
           }
-          const topicHint = meta.titleSource !== 'custom' && isTrivialGreeting(meta.title)
-            ? cleanPreviewSnippet(userTexts.find(msg => !isTrivialGreeting(msg)) ?? '', 64) || undefined
+          const firstUserSnippet = cleanPreviewSnippet(userTexts[0] ?? '', 64)
+          const topicHint = meta.titleSource !== 'custom' && firstUserSnippet && firstUserSnippet !== meta.title.trim()
+            ? firstUserSnippet
             : undefined
           const lastPreview = lastAssistant || (lastUser ? cleanPreviewSnippet(lastUser) : '') || undefined
           const estTokens = !exactTokens && totalChars >= 2_400 ? Math.round(totalChars / 3.8) : undefined

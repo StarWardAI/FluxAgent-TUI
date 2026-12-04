@@ -358,10 +358,7 @@ describe('rebuilt interactive panes (Setup & Resume)', () => {
         worktreeBranch: 'worktree/impl-schema',
         summaryPreview: 'Implemented validateJsonSchema and verified tests.',
         receipt: {
-          verificationStatus: 'verified',
-          verificationSummary: 'vitest run src/headless.test.ts passed',
           changedFiles: ['apps/tui/src/cli.ts', 'apps/tui/src/headless.ts'],
-          deadEndsCount: 0,
           worktree: {
             branchName: 'worktree/impl-schema',
             worktreePath: '/tmp/wt-schema',
@@ -443,7 +440,7 @@ describe('rebuilt interactive panes (Setup & Resume)', () => {
     const listOut = stripAnsi(form.rows(110, 14).join('\n'))
     expect(listOut).toContain('trace-cli · explorer')
     expect(listOut).toContain('impl-schema · worker')
-    expect(listOut).toContain('verified · 2 files')
+    expect(listOut).toContain('2 files · ⎇ worktree/impl-schema')
 
     // 2. Stop running subagent via 'k'
     form.handle({ name: 'text', text: 'k' })
@@ -455,9 +452,8 @@ describe('rebuilt interactive panes (Setup & Resume)', () => {
     form.handle({ name: 'down' })
     form.handle({ name: 'enter' })
     const detailOut = stripAnsi(form.rows(110, 22).join('\n'))
-    expect(detailOut).toContain('Receipt · verificationStatus:')
-    expect(detailOut).toContain('verified')
-    expect(detailOut).toContain('vitest run src/headless.test.ts passed')
+    expect(detailOut).toContain('Receipt')
+    expect(detailOut).toContain('worktree/impl-schema (22222222)')
     expect(detailOut).toContain('apps/tui/src/cli.ts, apps/tui/src/headless.ts')
     expect(detailOut).toContain('Completed JSON Schema validator')
     expect(detailOut).toContain('edit_file({"path":"apps/tui/src/headless.ts"})')

@@ -183,13 +183,13 @@ describe('rebuilt transcript typography, tables, diffs & animations', () => {
     }
   })
 
-  it('rolls up read-only exploration (including read-only shell commands) into quiet indented telemetry and animates live hint while active', () => {
+  it('rolls up read-only exploration into quiet indented telemetry and treats run_command honestly as a command block', () => {
     const readA: ToolCall = { id: 'r1', name: 'read_file', arguments: { path: 'src/alpha.ts' } }
     const readB: ToolCall = { id: 'r2', name: 'read_file', arguments: { path: 'src/beta.ts' } }
     const searchC: ToolCall = { id: 's1', name: 'search_content', arguments: { pattern: 'renderTable' } }
     const listD: ToolCall = { id: 'l1', name: 'list_directory', arguments: { path: 'src' } }
     const rgCmd: ToolCall = { id: 'rg1', name: 'run_command', arguments: { command: 'rg -n renderTable src' } }
-    expect(classifyExplorationCall(rgCmd)).toBe('search')
+    expect(classifyExplorationCall(rgCmd)).toBeNull()
     expect(classifyExplorationCall({ id: 'mut', name: 'run_command', arguments: { command: 'npm test' } })).toBeNull()
 
     const blocks: Block[] = [
@@ -312,21 +312,7 @@ describe('rebuilt transcript typography, tables, diffs & animations', () => {
     }
   })
 
-  it('compresses compound shell pipelines, inline Python inspections, benign grep exit-1, and active mid-loop thinking without popping', () => {
-    const sedDeep: ToolCall = {
-      id: 'sed-1',
-      name: 'run_command',
-      arguments: {
-        command: "sed -n '1,160p' /Applications/FluxAgent.app/Contents/Resources/app.asar.unpacked/node_modules/@fluxos/tools/dist/permissions.js",
-      },
-    }
-    const pipeGrep: ToolCall = {
-      id: 'pipe-1',
-      name: 'run_command',
-      arguments: {
-        command: "ls -1d */ 2>/dev/null | grep -iE 'approv|audit|permission|审批' | head -30",
-      },
-    }
+  it('treats shell commands honestly as command blocks and preserves active mid-loop thinking without popping', () => {
     const homePosix = homedir().replace(/\\/g, '/')
     const pyInspect: ToolCall = {
       id: 'py-1',
@@ -335,67 +321,25 @@ describe('rebuilt transcript typography, tables, diffs & animations', () => {
         command: `python3 - <<'EOF'\nimport json\np='${homePosix}/.fluxagent/config.json'\nd=json.load(open(p,encoding='utf-8'))\nprint(list(d.keys()))\nEOF`,
       },
     }
-    const badRegexProbe: ToolCall = {
-      id: 'grep-err',
-      name: 'run_command',
-      arguments: {
-        command: "grep -o '.\\{0,400\\}审批策略' /Applications/FluxAgent.app/Contents/Resources/renderer/assets/index.js",
-      },
-    }
-    const benignGrepMiss: ToolCall = {
-      id: 'grep-miss',
-      name: 'run_command',
-      arguments: {
-        command: "ls -la ~/Library/FluxAgent 2>/dev/null | head -20; grep -rl 'approvalPolicy' ~/Library/FluxAgent 2>/dev/null",
-      },
-    }
-    const findTimeout: ToolCall = {
-      id: 'find-1',
-      name: 'run_command',
-      arguments: {
-        command: "cd ~/.fluxagent && timeout 20 find . -name '*settings*' -not -path './conversations/*' 2>/dev/null | head -20",
-      },
-    }
-    const pyWriteMutate: ToolCall = {
-      id: 'py-mut',
-      name: 'run_command',
-      arguments: {
-        command: "python3 - <<'EOF'\nopen('/tmp/out.json', 'w').write('{}')\nEOF",
-      },
-    }
+    expect(classifyExplorationCall(pyInspect)).toBeNull()
 
-    expect(classifyExplorationCall(sedDeep)).toBe('read')
-    expect(classifyExplorationCall(pipeGrep)).toBe('search')
-    expect(classifyExplorationCall(pyInspect)).toBe('read')
-    expect(classifyExplorationCall(benignGrepMiss)).toBe('search')
-    expect(classifyExplorationCall(findTimeout)).toBe('search')
-    expect(classifyExplorationCall(pyWriteMutate)).toBeNull()
-
-    const cmdData = (command: string, stdout: string, stderr = '', exitCode = 0) => ({
-      kind: 'command' as const,
-      command,
-      stdout,
-      stderr,
-      process: { state: 'exited' as const, exitCode },
-      expectedExitCodes: [0],
-    })
-
-    // Single `sed -n` exploration shortens deep paths and strips `sed -n '1,160p'` noise
-    const singleSed = renderTranscript(transcript([{
-      id: 'tool:sed-1',
-      kind: 'tool',
-      call: sedDeep,
-      status: 'completed',
-      result: {
-        toolCallId: 'sed-1',
-        name: 'run_command',
-        output: 'a\nb\n',
-        isError: false,
-        data: cmdData(String(sedDeep.arguments.command), 'a\nb\n'),
+    const readDeep: ToolCall = {
+      id: 'read-1',
+      name: 'read_file',
+      arguments: {
+        path: '/Applications/FluxAgent.app/Contents/Resources/app.asar.unpacked/node_modules/@fluxos/tools/dist/permissions.js',
       },
-    }]), { width: 120 })
-    expect(singleSed).toHaveLength(1)
-    expect(stripAnsi(singleSed[0]!.text)).toBe(`${glyphs.bullet} 已读取 /Applications/…/dist/permissions.js · 2 行`)
+    }
+    const readCfg: ToolCall = {
+      id: 'read-2',
+      name: 'read_file',
+      arguments: {
+        path: `${homePosix}/.fluxagent/config.json`,
+      },
+    }
+    const searchA: ToolCall = { id: 'sc-1', name: 'search_content', arguments: { pattern: 'approvalPolicy' } }
+    const badSearch: ToolCall = { id: 'sc-err', name: 'search_content', arguments: { pattern: '[invalid' } }
+    const searchFiles: ToolCall = { id: 'sf-1', name: 'search_files', arguments: { pattern: '*settings*' } }
 
     // Active mid-loop follower thinking (`th-mid` active=true) NEVER shatters the active exploration group!
     const loopBlocks: Block[] = [
@@ -403,87 +347,43 @@ describe('rebuilt transcript typography, tables, diffs & animations', () => {
       { id: 'th-lead', kind: 'thinking', text: '先检查配置目录', durationMs: 2_000 },
       { id: 'as-lead', kind: 'assistant', text: '明白了，我去查一下配置实际存放在哪。', continuation: false },
       {
-        id: 'tool:sed-1',
+        id: 'tool:read-1',
         kind: 'tool',
-        call: sedDeep,
+        call: readDeep,
         status: 'completed',
-        result: {
-          toolCallId: 'sed-1',
-          name: 'run_command',
-          output: 'line1\n',
-          isError: false,
-          data: cmdData(String(sedDeep.arguments.command), 'line1\n'),
-        },
+        result: { toolCallId: 'read-1', name: 'read_file', output: 'line1\n', isError: false },
       },
       { id: 'th-mid', kind: 'thinking', text: '正在规划下一步正则检索', active: true, startedAt: 4_000 },
       {
-        id: 'tool:pipe-1',
+        id: 'tool:sc-1',
         kind: 'tool',
-        call: pipeGrep,
+        call: searchA,
         status: 'completed',
-        result: {
-          toolCallId: 'pipe-1',
-          name: 'run_command',
-          output: 'Downloads/\n',
-          isError: false,
-          data: cmdData(String(pipeGrep.arguments.command), 'Downloads/\n'),
-        },
+        result: { toolCallId: 'sc-1', name: 'search_content', output: 'hit1\n', isError: false },
       },
       {
-        id: 'tool:grep-err',
+        id: 'tool:sc-err',
         kind: 'tool',
-        call: badRegexProbe,
+        call: badSearch,
         status: 'failed',
-        result: {
-          toolCallId: 'grep-err',
-          name: 'run_command',
-          output: 'grep: maximum repetition exceeds 255',
-          isError: true,
-          data: cmdData(String(badRegexProbe.arguments.command), '', 'grep: maximum repetition exceeds 255\n', 2),
-        },
+        result: { toolCallId: 'sc-err', name: 'search_content', output: 'Error: regex parse error', isError: true },
       },
       {
-        id: 'tool:py-1',
+        id: 'tool:read-2',
         kind: 'tool',
-        call: pyInspect,
+        call: readCfg,
         status: 'completed',
-        result: {
-          toolCallId: 'py-1',
-          name: 'run_command',
-          output: "['provider', 'model']\n",
-          isError: false,
-          data: cmdData(String(pyInspect.arguments.command), "['provider', 'model']\n"),
-        },
+        result: { toolCallId: 'read-2', name: 'read_file', output: '{"model":"x"}\n', isError: false },
       },
       {
-        id: 'tool:grep-miss',
+        id: 'tool:sf-1',
         kind: 'tool',
-        call: benignGrepMiss,
-        status: 'failed',
-        result: {
-          toolCallId: 'grep-miss',
-          name: 'run_command',
-          output: 'total 488\n',
-          isError: false,
-          data: cmdData(String(benignGrepMiss.arguments.command), 'total 488\n', '', 1),
-        },
-      },
-      {
-        id: 'tool:find-1',
-        kind: 'tool',
-        call: findTimeout,
+        call: searchFiles,
         status: 'completed',
-        result: {
-          toolCallId: 'find-1',
-          name: 'run_command',
-          output: `Process exited with code 0\nlog: ${homedir().replace(/\\/g, '/')}/.fluxagent/runtime_shell_123.jsonl`,
-          isError: false,
-          data: cmdData(String(findTimeout.arguments.command), ''),
-        },
+        result: { toolCallId: 'sf-1', name: 'search_files', output: 'settings.json\n', isError: false },
       },
     ]
 
-    // Mid-segment active thinking streams on the bottom active group row and NEVER inflates `th-lead` above `as-lead`!
     const midThinkingRows = renderTranscript(transcript(loopBlocks.slice(0, 5)), { width: 140, runBusy: true, now: 6_000 })
     const midThinkingPlain = text(midThinkingRows)
     expect(midThinkingPlain).toContain('∴ 已思考 2s')
@@ -491,30 +391,25 @@ describe('rebuilt transcript typography, tables, diffs & animations', () => {
 
     const liveRows = renderTranscript(transcript(loopBlocks), { width: 140, runBusy: true, now: 6_000 })
     const livePlain = text(liveRows)
-    // Chronological segment isolation: `th-lead` stays `2s` (never merges post-prose thoughts into a Franken-timer!), and the entire 6-tool loop is 1 calm row!
     expect(livePlain).toContain('∴ 已思考 2s')
     expect(livePlain).not.toContain('思考中…')
-    expect(livePlain).toContain('正在探索 · 读取 2 个文件，搜索 4 处 · *settings*')
-    expect(livePlain).not.toContain('runtime_shell_')
-    expect(livePlain).not.toContain('标准输出')
+    expect(livePlain).toContain('正在探索 · 读取 2 个文件，搜索 3 处 · *settings*')
 
-    // Settled state collapses all 6 commands into 1 single quiet line!
     const settledBlocks: Block[] = [
       ...loopBlocks.map(b => (b.id === 'th-mid' && b.kind === 'thinking' ? { ...b, active: false, durationMs: 2_000 } : b)),
       { id: 'as-final', kind: 'assistant', text: '查到了，三处可调。', continuation: false },
     ]
     const settledRows = renderTranscript(transcript(settledBlocks), { width: 140 })
     const settledPlain = text(settledRows)
-    expect(settledPlain).toContain(`${glyphs.bullet} 已探索 · 读取 2 个文件，搜索 4 处\n\n${glyphs.bullet} 查到了，三处可调。`)
+    expect(settledPlain).toContain(`${glyphs.bullet} 已探索 · 读取 2 个文件，搜索 3 处\n\n${glyphs.bullet} 查到了，三处可调。`)
     expect(settledPlain).not.toContain('· 失败')
 
-    // Ctrl+O expansion reveals compact per-step targets + `✗` on the transient regex error probe (and benign grep exit-1 stays clean!)
-    const expandedRows = renderTranscript(transcript(settledBlocks), { width: 140, expanded: new Set(['tool:sed-1']) })
+    const expandedRows = renderTranscript(transcript(settledBlocks), { width: 140, expanded: new Set(['tool:read-1']) })
     const expandedPlain = text(expandedRows)
     expect(expandedPlain).toContain('读取 /Applications/…/dist/permissions.js · 1 行')
-    expect(expandedPlain).toContain(`${glyphs.cross} grep: maximum repetition exceeds 255`)
-    expect(expandedPlain).toContain('读取 python3 · ~/.fluxagent/config.json · 1 行')
-    expect(expandedPlain).toContain('搜索 "approvalPolicy" · 1 行')
+    expect(expandedPlain).toContain(`${glyphs.cross} regex parse error`)
+    expect(expandedPlain).toContain('读取 ~/.fluxagent/config.json · 1 行')
+    expect(expandedPlain).toContain('搜索 "approvalPolicy" · 1 处匹配')
   })
 
   it('keeps standalone shell headers single-line without rainbow clutter, strips internal receipts, caps wide output, and rolls up >=3 command streaks', () => {

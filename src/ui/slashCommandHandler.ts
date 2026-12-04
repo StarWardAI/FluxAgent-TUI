@@ -474,7 +474,6 @@ export function executeSlashCommand(ctx: SlashCommandContext, raw: string): bool
         memoryFiles: host.memoryFiles(),
         transcript: ctx.transcript,
         compactedSegments: host.compactedSegmentsCount(),
-        factLedger: host.factLedger?.(),
         width: Math.max(40, ctx.columns - 6),
       }))
       return true

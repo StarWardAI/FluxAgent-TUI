@@ -326,7 +326,7 @@ describe('TerminalHost', () => {
     expect(host.turns().filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual(['Start the held response'])
   })
 
-  it('wires ConversationMemoryHistory for history search/recall and triggers cancellable idle Continuum maintenance', async () => {
+  it('wires ConversationMemoryHistory for history search and triggers cancellable idle memory maintenance', async () => {
     const first = await TerminalHost.open({
       workspacePath: join(root, 'workspace'),
       dataRoot: join(root, 'data'),
@@ -342,21 +342,16 @@ describe('TerminalHost', () => {
       maintainOrder.push('memory')
       return true
     })
-    const contSpy = vi.spyOn(access.session.engine, 'maintainContinuum').mockImplementation(async () => {
-      maintainOrder.push('continuum')
-      return true
-    })
 
     provider.enqueue({ text: 'Historical sentinel AURORA_MEM_992 recorded.' })
     const done1 = waitFor(first, settled)
     first.submit('Please remember AURORA_MEM_992')
     await done1
 
-    // Wait past idleMaintenanceDelayMs (35ms) and verify sequential maintainMemory -> maintainContinuum
+    // Wait past idleMaintenanceDelayMs (35ms) and verify maintainMemory ran
     await new Promise(resolve => setTimeout(resolve, 90))
-    expect(maintainOrder).toEqual(['memory', 'continuum'])
+    expect(maintainOrder).toEqual(['memory'])
     memSpy.mockRestore()
-    contSpy.mockRestore()
 
     // Open a new conversation and invoke search_history tool to verify memoryHistory is wired (not unavailable)
     await first.newConversation()
@@ -513,7 +508,7 @@ describe('TerminalHost', () => {
     expect(finalSettlement.settlement?.outcome).toBe('completed')
   })
 
-  it('scrubs API credentials from ! user shell env and escalates SIGTERM -> SIGKILL across child process trees (SPEC-27 §2.4)', async () => {
+  it('scrubs API credentials from ! user shell env and escalates SIGTERM -> SIGKILL across child process trees', async () => {
     vi.stubEnv('FLUXAGENT_API_KEY', 'secret-flux-key-999')
     vi.stubEnv('OPENAI_API_KEY', 'sk-openai-secret-999')
     vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-secret-999')
@@ -563,7 +558,7 @@ describe('TerminalHost', () => {
     }
   })
 
-  it('trusts hooks-only project bundles live and invalidates trust immediately upon disk tamper (SPEC-27 §2.1)', async () => {
+  it('trusts hooks-only project bundles live and invalidates trust immediately upon disk tamper', async () => {
     const hooksPath = join(root, 'workspace', '.fluxagent', 'hooks.json')
     mkdirSync(join(root, 'workspace', '.fluxagent'), { recursive: true })
     writeFileSync(
@@ -571,7 +566,7 @@ describe('TerminalHost', () => {
       JSON.stringify({
         hooks: {
           UserPromptSubmit: [{
-            hooks: [{ type: 'flux_script', code: 'return { additionalContext: "hook-v1" }' }],
+            hooks: [{ type: 'command', command: 'echo hook-v1' }],
           }],
         },
       }),

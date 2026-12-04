@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: StarWardAI/FluxOs
-          ref: 501556ac920c0c26ea38d408b65b767ef560d865
+          ref: cc7146e560635463633cb79cc87cd16d65f73edc
           path: FluxOs
           persist-credentials: false
       - uses: actions/setup-node@v4

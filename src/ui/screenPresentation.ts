@@ -669,7 +669,6 @@ function classifyGroupCandidate(block: ToolBlock, pendingToolCallId?: string): G
   if (block.status === 'interrupted') return 'ungroupable'
   if (block.result?.errorKind === 'permission') return 'ungroupable'
   if (block.result?.changeSummary || FILE_MUTATION_TOOLS.has(block.call.name)) return 'ungroupable'
-  if (block.result?.data?.kind === 'command' && block.result.data.verification) return 'ungroupable'
 
   const isExp = classifyExplorationCall(block.call) !== null
   const failed = isEffectiveToolFailure(block)
@@ -785,8 +784,6 @@ function singleExplorationVerbs(call: ToolCall): { active: string; settled: stri
         return { active: 'Searching', settled: 'Searched' }
       case 'code_navigation':
         return { active: 'Navigating', settled: 'Navigated' }
-      case 'recall':
-        return { active: 'Recalling', settled: 'Recalled' }
       default:
         return category === 'read'
           ? { active: 'Reading', settled: 'Read' }
@@ -809,8 +806,6 @@ function singleExplorationVerbs(call: ToolCall): { active: string; settled: stri
       return { active: '正在搜索', settled: '已搜索' }
     case 'code_navigation':
       return { active: '正在定位', settled: '已定位' }
-    case 'recall':
-      return { active: '正在回忆', settled: '已回忆' }
     default:
       return category === 'read'
         ? { active: '正在读取', settled: '已读取' }
@@ -939,7 +934,6 @@ function explorationGroupRows(
   let searches = 0
   let lists = 0
   let inspects = 0
-  let memories = 0
   let commands = 0
   let latestHint = ''
 
@@ -960,8 +954,6 @@ function explorationGroupRows(
       searches++
     } else if (category === 'list') {
       lists++
-    } else if (category === 'memory') {
-      memories++
     } else {
       inspects++
     }
@@ -969,7 +961,7 @@ function explorationGroupRows(
     if (compact) latestHint = compact
   }
   const reads = uniqueReadPaths.size + extraReads
-  const pureCommands = reads + searches + lists + inspects + memories === 0
+  const pureCommands = reads + searches + lists + inspects === 0
   const expanded = requestedExpanded
   const hint = focusHint(true, expanded)
   const groupIds = group.map(item => item.id)
@@ -983,7 +975,6 @@ function explorationGroupRows(
         searches ? `${word('searched ')}${num(searches)}${word(searches === 1 ? ' pattern' : ' patterns')}` : '',
         lists ? `${word('listed ')}${num(lists)}${word(lists === 1 ? ' dir' : ' dirs')}` : '',
         inspects ? `${word('inspected ')}${num(inspects)}${word(inspects === 1 ? ' item' : ' items')}` : '',
-        memories ? `${word('recalled ')}${num(memories)}${word(memories === 1 ? ' memory' : ' memories')}` : '',
         commands ? `${word('ran ')}${num(commands)}${word(commands === 1 ? ' command' : ' commands')}` : '',
       ].filter(Boolean)
       return parts.join(word(', '))
@@ -993,7 +984,6 @@ function explorationGroupRows(
       searches ? `${word('搜索 ')}${num(searches)}${word(' 处')}` : '',
       lists ? `${word('列出 ')}${num(lists)}${word(' 个目录')}` : '',
       inspects ? `${word('检查 ')}${num(inspects)}${word(' 项')}` : '',
-      memories ? `${word('回忆 ')}${num(memories)}${word(' 条记忆')}` : '',
       commands ? `${word(pureCommands ? '运行 ' : '执行 ')}${num(commands)}${word(' 条命令')}` : '',
     ].filter(Boolean)
     return parts.join(word('，'))
@@ -1045,11 +1035,7 @@ function explorationGroupRows(
 
   const detailRows: TranscriptRow[] = group.map((item, idx) => {
     const itemCat = classifyExplorationCall(item.call)
-    const itemVerb = item.call.name === 'run_command' && itemCat
-      ? (en()
-          ? (itemCat === 'read' ? 'Read' : itemCat === 'search' ? 'Search' : itemCat === 'list' ? 'List' : 'Inspect')
-          : (itemCat === 'read' ? '读取' : itemCat === 'search' ? '搜索' : itemCat === 'list' ? '列出' : '检查'))
-      : toolTitle(item.call, options.workspacePath).verb
+    const itemVerb = toolTitle(item.call, options.workspacePath).verb
     const compactTarget = itemCat
       ? compactExplorationTarget(item.call, options.workspacePath)
       : compactShellHeaderTarget(toolTarget(item.call, options.workspacePath)).head

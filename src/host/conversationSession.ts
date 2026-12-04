@@ -203,12 +203,6 @@ export class ConversationSession {
         } catch {
           // Silently swallow background memory maintenance errors
         }
-        if (controller.signal.aborted || this.disposed || this.isBusy()) return
-        try {
-          await this.engine.maintainContinuum(controller.signal)
-        } catch {
-          // Silently swallow background continuum maintenance errors
-        }
       })().finally(() => {
         if (this.maintenanceController === controller) this.maintenanceController = null
         if (this.maintenanceRunning === task) this.maintenanceRunning = null

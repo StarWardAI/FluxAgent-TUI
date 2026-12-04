@@ -58,7 +58,7 @@ for (const doc of ['LICENSE', 'NOTICE', 'README.md']) {
   }
 }
 
-// 2. Vendor all 10 prebuilt @fluxos/* kernel packages (runtime JS + assets only)
+// 2. Vendor all 9 prebuilt @fluxos/* runtime packages (runtime JS + assets only)
 const fluxPackagesDir = join(fluxOsRoot, 'packages')
 const vendorFluxDir = join(stageDir, 'vendor', 'fluxos')
 mkdirSync(vendorFluxDir, { recursive: true })

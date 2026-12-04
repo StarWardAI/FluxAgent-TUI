@@ -1,5 +1,4 @@
 import { join, resolve } from 'node:path'
-import type { FactLedgerSnapshot } from '@fluxos/agent-runtime/factLedger'
 import type { AgentAttachment, AgentMode, AgentTurn, ApprovalPolicy, NativeReasoningConfig, ReasoningEffort } from '@fluxos/contracts/agentTypes'
 import type { ModelPreset } from '@fluxos/contracts/modelConfigTypes'
 import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
@@ -318,8 +317,6 @@ export class TerminalHost {
     const command = this.preferences.statusLine?.command
     return command ? runStatusLine(command, this.workspacePath, input) : Promise.resolve('')
   }
-
-  factLedger(): FactLedgerSnapshot { return this.session.engine.getFactLedgerSnapshot() }
 
   inspectRewindDiff(fromTurnId: string, toTurnId?: string): TurnDiffStats {
     return inspectRewindDiff(this.session.turns(), this.workspacePath, this.checkpointStore, fromTurnId, toTurnId)
