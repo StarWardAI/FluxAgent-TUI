@@ -3,10 +3,11 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
 import { canComputeDiff, computeHunks, type DiffLine } from '@fluxos/presentation/diffCompute'
 import { getLocale } from '../i18n'
+import { MUTATING_FILE_TOOLS } from '../host/toolNames'
 import { formatByteSize } from './format'
 
 const VERBS: Record<string, string> = {
-  read_file: '读取', read_tool_result: '读取输出', write_file: '写入', replace_file: '写入', edit_file: '编辑',
+  read_file: '读取', read_tool_result: '读取输出', write_file: '写入', edit_file: '编辑',
   multi_edit: '编辑', apply_patch: '应用补丁', delete_file: '删除', list_directory: '列出', search_files: '查找文件',
   search_content: '搜索', code_navigation: '代码导航', web_search: '搜索网页', web_fetch: '获取网页',
   run_command: '执行', read_terminal: '读取终端', write_terminal: '写入终端', kill_terminal: '结束终端',
@@ -19,7 +20,7 @@ const VERBS: Record<string, string> = {
 }
 
 const VERBS_EN: Record<string, string> = {
-  read_file: 'Read', write_file: 'Write', replace_file: 'Write', edit_file: 'Update', multi_edit: 'Update',
+  read_file: 'Read', write_file: 'Write', edit_file: 'Update', multi_edit: 'Update',
   apply_patch: 'Patch', delete_file: 'Delete', list_directory: 'List', search_files: 'Glob', search_content: 'Search',
   code_navigation: 'Navigate',
   web_search: 'WebSearch', web_fetch: 'Fetch', run_command: 'Bash',
@@ -131,6 +132,13 @@ export function compactShellHeaderTarget(rawCommand: string): { head: string; ex
   return { head: firstLine, extraLines: Math.max(0, lines.length - 1) }
 }
 
+const PATH_TARGET_TOOLS: ReadonlySet<string> = new Set([
+  'read_file',
+  'list_directory',
+  'code_navigation',
+  ...MUTATING_FILE_TOOLS,
+])
+
 export function toolTarget(call: ToolCall, workspacePath?: string): string {
   if (call.name === 'run_command') {
     return stringArg(call, 'command', 'display_title') ?? ''
@@ -142,7 +150,7 @@ export function toolTarget(call: ToolCall, workspacePath?: string): string {
     if (pattern) return scope && scope !== '.' ? `${pattern} · ${scope}` : pattern
   }
   const pathVal = stringArg(call, 'path')
-  if (pathVal && ['read_file', 'write_file', 'replace_file', 'edit_file', 'multi_edit', 'apply_patch', 'delete_file', 'list_directory', 'code_navigation'].includes(call.name)) {
+  if (pathVal && PATH_TARGET_TOOLS.has(call.name)) {
     return compactPathMiddle(formatDisplayPath(pathVal, workspacePath), 64)
   }
   return stringArg(call, 'command', 'display_title', 'url', 'host', 'target', 'operation', 'format', 'path', 'pattern', 'query', 'urls', 'objective', 'name') ?? ''

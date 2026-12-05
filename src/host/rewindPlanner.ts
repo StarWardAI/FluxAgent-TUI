@@ -6,15 +6,7 @@ import { CapabilityBoundary } from '@fluxos/tools/capabilityBoundary'
 import type { WorkspaceCheckpointStore } from '@fluxos/tools/workspaceCheckpointStore'
 import type { RewindExecutionResult, RewindMode, TurnDiffStats } from './hostTypes'
 import { splitShellContext } from './shellContext'
-
-const REWIND_MUTATING_TOOLS = new Set([
-  'write_file',
-  'replace_file',
-  'edit_file',
-  'multi_edit',
-  'apply_patch',
-  'delete_file',
-])
+import { MUTATING_FILE_TOOLS } from './toolNames'
 
 type FileRestoreAction =
   | { kind: 'write_before'; content: string }
@@ -53,7 +45,7 @@ function collectRangeRestorePlan(
   for (let i = start; i < end; i++) {
     const turn = turns[i]!
     for (const call of turn.toolCalls ?? []) {
-      if (!REWIND_MUTATING_TOOLS.has(call.name)) continue
+      if (!MUTATING_FILE_TOOLS.has(call.name)) continue
       const pathArg = typeof call.arguments?.path === 'string' ? call.arguments.path : ''
       pendingCalls.push({ id: call.id, name: call.name, path: pathArg })
     }

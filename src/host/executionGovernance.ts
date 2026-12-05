@@ -19,7 +19,6 @@ import { saveConfig, type FluxAgentConfig } from '@fluxos/models/config'
 import { configureActiveProfilePaths } from '@fluxos/platform/profilePaths'
 import {
   InstallationProfileRegistry,
-  ProfileArchiveImporter,
   ProfileLifecycleCoordinator,
   WorkspaceBindingService,
   type ProfileContext,
@@ -47,7 +46,6 @@ export async function bootstrapHostProfileAndBinding(
   const registry = new InstallationProfileRegistry(dataRoot, { deviceRoot: join(dataRoot, 'device') })
   registry.initialize()
   if (sole) {
-    await new ProfileArchiveImporter({ registry }).recoverTransactions()
     new ProfileLifecycleCoordinator({ registry }).recoverTransactions()
   }
   const context = registry.activeContext()

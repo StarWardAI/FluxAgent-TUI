@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import chalk from 'chalk'
 import type { ReasoningEffort } from '@fluxos/contracts/agentTypes'
 import type { HostStatus, MemoryFile, McpServerStatus, ProjectMcpTrust } from '../host/terminalHost.js'
@@ -6,9 +7,41 @@ import { formatTokenCount } from './motion.js'
 import { glyphs, theme } from './theme.js'
 import type { TranscriptState } from './transcript.js'
 
+let cachedPackageVersion: string | undefined
+
+function readPackageVersion(): string {
+  if (cachedPackageVersion !== undefined) return cachedPackageVersion
+  for (const rel of ['../../package.json', '../package.json']) {
+    try {
+      const parsed = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as {
+        name?: string
+        version?: string
+      }
+      if (parsed.version && (!parsed.name || parsed.name === '@fluxagent/tui')) {
+        cachedPackageVersion = parsed.version
+        return cachedPackageVersion
+      }
+    } catch {
+      // Try next candidate relative path (source vs bundled dist layout).
+    }
+  }
+  cachedPackageVersion = 'unknown'
+  return cachedPackageVersion
+}
+
+export interface DetailedTokenUsage {
+  readonly input: number
+  readonly output: number
+  readonly cached: number
+  readonly reasoning: number
+  readonly cacheHitRate: number
+  readonly turns: number
+}
+
 interface ContextVisualInput {
   readonly status: HostStatus
   readonly usage: { input: number; output: number }
+  readonly detailedUsage?: DetailedTokenUsage
   readonly memoryFiles: readonly MemoryFile[]
   readonly transcript: TranscriptState
   readonly compactedSegments: number
@@ -17,17 +50,17 @@ interface ContextVisualInput {
 
 /**
  * Renders a visual Context Window Matrix modelled on Claude Code `/context` (`ctx_viz`):
- * splits occupied tokens across System & Memory, Conversation Turns, and Tool Evidence,
- * drawn as a proportional 32-cell colored block grid (`■` / `□`) + category breakdown.
+ * displays real reported context window occupancy & `detailedUsage` token totals,
+ * with an explicitly labelled approximate character-ratio split across categories.
  */
 export function renderContextVisualization(input: ContextVisualInput): string {
   const zh = getLocale() === 'zh-CN'
-  const { status, usage, memoryFiles, transcript, compactedSegments } = input
+  const { status, usage, detailedUsage, memoryFiles, transcript, compactedSegments } = input
   const windowTokens = Math.max(0, status.contextWindow)
-  const activeTokens = Math.max(0, status.contextTokens)
+  const usedTotal = Math.max(0, status.contextTokens)
 
-  // Estimate relative character weights from transcript & memory to partition activeTokens
-  const memoryWeight = Math.max(1_200, memoryFiles.reduce((sum, item) => sum + item.items * 380, 0) + 2_400)
+  // Measure actual loaded character/byte sizes to compute honest proportional weights.
+  const memoryBytes = memoryFiles.reduce((sum, item) => sum + Math.max(0, item.sizeBytes ?? 0), 0)
   let proseChars = 0
   let toolChars = 0
   for (const block of transcript.blocks) {
@@ -37,24 +70,32 @@ export function renderContextVisualization(input: ContextVisualInput): string {
       toolChars += JSON.stringify(block.call.arguments).length + (block.result?.output.length ?? 0)
     }
   }
-  const proseEst = Math.ceil(proseChars / 3.6)
-  const toolEst = Math.ceil(toolChars / 3.6)
-  const rawTotal = memoryWeight + proseEst + toolEst
+  const totalMeasuredChars = memoryBytes + proseChars + toolChars
+  const hasEstimatedSplit = usedTotal > 0 && totalMeasuredChars > 0
 
-  const usedTotal = activeTokens > 0
-    ? activeTokens
-    : (proseChars + toolChars > 0 ? Math.min(windowTokens || Infinity, Math.round(rawTotal)) : 0)
+  let sysTokens = 0
+  let chatTokens = 0
+  let toolTokens = 0
+  if (hasEstimatedSplit) {
+    sysTokens = memoryBytes > 0 ? Math.round(usedTotal * (memoryBytes / totalMeasuredChars)) : 0
+    toolTokens = toolChars > 0 ? Math.round(usedTotal * (toolChars / totalMeasuredChars)) : 0
+    chatTokens = proseChars > 0 ? Math.max(0, usedTotal - sysTokens - toolTokens) : 0
+    const remainder = usedTotal - (sysTokens + chatTokens + toolTokens)
+    if (remainder !== 0) {
+      if (proseChars > 0) chatTokens = Math.max(0, chatTokens + remainder)
+      else if (toolChars > 0) toolTokens = Math.max(0, toolTokens + remainder)
+      else sysTokens = Math.max(0, sysTokens + remainder)
+    }
+  } else if (usedTotal > 0) {
+    sysTokens = usedTotal
+  }
 
-  const scale = usedTotal > 0 && rawTotal > 0 ? usedTotal / rawTotal : 0
-  const sysTokens = usedTotal > 0 ? Math.max(1, Math.round(memoryWeight * scale)) : 0
-  const toolTokens = usedTotal > 0 ? Math.round(toolEst * scale) : 0
-  const chatTokens = Math.max(0, usedTotal - sysTokens - toolTokens)
   const freeTokens = windowTokens > 0 ? Math.max(0, windowTokens - usedTotal) : 0
   const percent = windowTokens > 0 ? Math.min(100, Math.round((usedTotal / windowTokens) * 100)) : 0
 
   const gridCells = Math.max(16, Math.min(36, Math.floor((input.width - 14) * 0.6)))
   const denom = Math.max(1, windowTokens || usedTotal || 1)
-  let sysCells = usedTotal > 0 ? Math.max(1, Math.round((sysTokens / denom) * gridCells)) : 0
+  let sysCells = sysTokens > 0 ? Math.max(1, Math.round((sysTokens / denom) * gridCells)) : 0
   let chatCells = chatTokens > 0 ? Math.max(1, Math.round((chatTokens / denom) * gridCells)) : 0
   let toolCells = toolTokens > 0 ? Math.max(1, Math.round((toolTokens / denom) * gridCells)) : 0
   while (sysCells + chatCells + toolCells > gridCells) {
@@ -78,23 +119,50 @@ export function renderContextVisualization(input: ContextVisualInput): string {
     : `${formatTokenCount(usedTotal)} tokens`
 
   const pct = (part: number) => (windowTokens > 0 ? `${((part / windowTokens) * 100).toFixed(1)}%` : '—')
+  const fmtPart = (part: number) => {
+    const formatted = formatTokenCount(part)
+    return hasEstimatedSplit && part > 0 ? `~${formatted}` : formatted
+  }
+
+  const totalInput = detailedUsage ? detailedUsage.input : usage.input
+  const totalOutput = detailedUsage ? detailedUsage.output : usage.output
+  const usageParts = [
+    zh
+      ? `累计实测用量：输入 ${totalInput.toLocaleString()} · 输出 ${totalOutput.toLocaleString()} tokens`
+      : `Reported usage: ${totalInput.toLocaleString()} in · ${totalOutput.toLocaleString()} out`,
+  ]
+  if (detailedUsage && detailedUsage.cached > 0) {
+    const hitPct = Math.round(detailedUsage.cacheHitRate * 100)
+    usageParts.push(zh ? `缓存命中 ${detailedUsage.cached.toLocaleString()} (${hitPct}%)` : `cached ${detailedUsage.cached.toLocaleString()} (${hitPct}%)`)
+  }
+  if (detailedUsage && detailedUsage.reasoning > 0) {
+    usageParts.push(zh ? `推理 ${detailedUsage.reasoning.toLocaleString()}` : `reasoning ${detailedUsage.reasoning.toLocaleString()}`)
+  }
+  if (compactedSegments > 0) {
+    usageParts.push(zh ? `已压缩 ${compactedSegments} 段` : `${compactedSegments} compacted segment(s)`)
+  }
 
   const rows = [
     `${theme.heading(status.model || (zh ? '未配置模型' : 'unconfigured'))} ${theme.muted('·')} ${windowDesc}`,
     `${bar}`,
     '',
-    `${theme.focus('■')} ${(zh ? '系统与项目规则' : 'System & Memory').padEnd(zh ? 11 : 18)} ${formatTokenCount(sysTokens).padStart(7)}  ${theme.muted(pct(sysTokens))}`,
-    `${theme.brand('■')} ${(zh ? '对话与思考历史' : 'Messages & Thought').padEnd(zh ? 11 : 18)} ${formatTokenCount(chatTokens).padStart(7)}  ${theme.muted(pct(chatTokens))}`,
-    `${theme.ok('■')} ${(zh ? '工具调用与输出' : 'Tool Calls & Output').padEnd(zh ? 11 : 18)} ${formatTokenCount(toolTokens).padStart(7)}  ${theme.muted(pct(toolTokens))}`,
+    `${theme.focus('■')} ${(zh ? '系统与项目规则' : 'System & Memory').padEnd(zh ? 11 : 18)} ${fmtPart(sysTokens).padStart(8)}  ${theme.muted(pct(sysTokens))}`,
+    `${theme.brand('■')} ${(zh ? '对话与思考历史' : 'Messages & Thought').padEnd(zh ? 11 : 18)} ${fmtPart(chatTokens).padStart(8)}  ${theme.muted(pct(chatTokens))}`,
+    `${theme.ok('■')} ${(zh ? '工具调用与输出' : 'Tool Calls & Output').padEnd(zh ? 11 : 18)} ${fmtPart(toolTokens).padStart(8)}  ${theme.muted(pct(toolTokens))}`,
     ...(windowTokens > 0
-      ? [`${theme.muted('□')} ${(zh ? '剩余可用窗口' : 'Free Capacity').padEnd(zh ? 11 : 18)} ${formatTokenCount(freeTokens).padStart(7)}  ${theme.muted(pct(freeTokens))}`]
+      ? [`${theme.muted('□')} ${(zh ? '剩余可用窗口' : 'Free Capacity').padEnd(zh ? 11 : 18)} ${formatTokenCount(freeTokens).padStart(8)}  ${theme.muted(pct(freeTokens))}`]
       : []),
     '',
-    theme.muted(
-      zh
-        ? `累计计费流量：输入 ${usage.input.toLocaleString()} · 输出 ${usage.output.toLocaleString()} tokens${compactedSegments > 0 ? ` · 已压缩 ${compactedSegments} 段` : ''}`
-        : `Cumulative I/O: ${usage.input.toLocaleString()} in · ${usage.output.toLocaleString()} out${compactedSegments > 0 ? ` · ${compactedSegments} compacted segment(s)` : ''}`,
-    ),
+    ...(hasEstimatedSplit
+      ? [
+          theme.muted(
+            zh
+              ? `分类占比为按已加载字符比例近似估算（对话 ${proseChars.toLocaleString()} · 工具 ${toolChars.toLocaleString()} 字符）`
+              : `Category split is an approximate character-ratio share (${proseChars.toLocaleString()} prose · ${toolChars.toLocaleString()} tool chars)`,
+          ),
+        ]
+      : []),
+    theme.muted(usageParts.join(' · ')),
   ]
 
   return rows.join('\n')
@@ -180,7 +248,7 @@ export function renderDoctorReport(input: DoctorDiagnosticInput): string {
     `${ok} ${theme.heading(zh ? '工作区环境' : 'Workspace & Git')}  ${input.workspacePath} · ${gitInfo}`,
     `${ok} ${theme.heading(zh ? '指令与技能' : 'Memory & Skills')}  ${zh ? `${input.memoryFiles.length} 组项目说明 · ${input.skillsCount} 个技能命令` : `${input.memoryFiles.length} memory group(s) · ${input.skillsCount} skill(s)`}`,
     `${mcpIcon} ${theme.heading(zh ? 'MCP 扩展服务' : 'MCP Servers')}  ${mcpDesc}`,
-    `${ok} ${theme.heading(zh ? '终端渲染层' : 'Terminal Engine')}  FluxAgent ${input.version ?? '1.0.1'} · ${input.columns}×${input.rows} · ${colorTier} · ${input.reducedMotion ? (zh ? '减少动效' : 'reduced motion') : '20fps glimmer'}${input.vimMode ? ' · vim' : ''}`,
+    `${ok} ${theme.heading(zh ? '终端渲染层' : 'Terminal Engine')}  FluxAgent ${input.version ?? readPackageVersion()} · ${input.columns}×${input.rows} · ${colorTier} · ${input.reducedMotion ? (zh ? '减少动效' : 'reduced motion') : '20fps glimmer'}${input.vimMode ? ' · vim' : ''}`,
   ]
   return lines.join('\n')
 }

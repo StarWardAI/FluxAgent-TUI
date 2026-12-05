@@ -67,37 +67,32 @@ function createExclusive(path: string, token: string): boolean {
   return true
 }
 
-class LeaseConflictError extends Error {
-  constructor(readonly ownerPid: number) {
-    super(`This conversation is open in another FluxAgent terminal (pid ${ownerPid})`)
+export class LeaseConflictError extends Error {
+  constructor(readonly conversationId: string, readonly ownerPid: number) {
+    super(`Conversation ${conversationId} is already open in another FluxAgent terminal (pid ${ownerPid})`)
     this.name = 'LeaseConflictError'
   }
 }
 
 export class InstanceLeases {
   private readonly instancesRoot: string
-  private readonly desktopInstancesRoot: string
   private readonly conversationsRoot: string
-  private readonly desktopConversationsRoot: string
   private readonly held = new Set<string>()
   private readonly instancePath: string
   private readonly token = randomUUID()
 
   constructor(dataRoot: string) {
     this.instancesRoot = join(dataRoot, 'terminal-instances')
-    this.desktopInstancesRoot = join(dataRoot, 'desktop-instances')
     this.conversationsRoot = join(dataRoot, 'terminal-leases')
-    this.desktopConversationsRoot = join(dataRoot, 'desktop-leases')
     this.instancePath = join(this.instancesRoot, `${process.pid}-${this.token}.json`)
     mkdirSync(this.instancesRoot, { recursive: true, mode: 0o700 })
     mkdirSync(this.conversationsRoot, { recursive: true, mode: 0o700 })
   }
 
-  /** Registers this process and reports whether it is the only live FluxAgent instance (TUI or Desktop). */
+  /** Registers this process and reports whether it is the only live FluxAgent terminal instance. */
   register(): { sole: boolean } {
     createExclusive(this.instancePath, this.token)
     const others = this.countLiveInstancesIn(this.instancesRoot)
-      + this.countLiveInstancesIn(this.desktopInstancesRoot)
     return { sole: others === 0 }
   }
 
@@ -127,13 +122,9 @@ export class InstanceLeases {
     if (this.held.has(conversationId)) return
     const path = this.leasePath(conversationId)
     withFileLockSync(`${path}.acquire`, () => {
-      const desktopOwner = readOwner(this.desktopLeasePath(conversationId))
-      if (desktopOwner && desktopOwner.token !== this.token && processAlive(desktopOwner.pid)) {
-        throw new LeaseConflictError(desktopOwner.pid)
-      }
       const owner = readOwner(path)
       if (!owner || owner.token !== this.token) {
-        if (owner && processAlive(owner.pid)) throw new LeaseConflictError(owner.pid)
+        if (owner && processAlive(owner.pid)) throw new LeaseConflictError(conversationId, owner.pid)
         rmSync(path, { force: true })
         if (!createExclusive(path, this.token)) throw new Error(`Could not acquire the conversation lease for ${conversationId}`)
       }
@@ -144,9 +135,7 @@ export class InstanceLeases {
   isHeldElsewhere(conversationId: string): boolean {
     if (this.held.has(conversationId)) return false
     const owner = readOwner(this.leasePath(conversationId))
-    if (owner !== null && owner.token !== this.token && processAlive(owner.pid)) return true
-    const desktopOwner = readOwner(this.desktopLeasePath(conversationId))
-    return desktopOwner !== null && desktopOwner.token !== this.token && processAlive(desktopOwner.pid)
+    return owner !== null && owner.token !== this.token && processAlive(owner.pid)
   }
 
   release(conversationId: string): void {
@@ -161,9 +150,5 @@ export class InstanceLeases {
 
   private leasePath(conversationId: string): string {
     return join(this.conversationsRoot, `${encodeURIComponent(conversationId)}.json`)
-  }
-
-  private desktopLeasePath(conversationId: string): string {
-    return join(this.desktopConversationsRoot, `${encodeURIComponent(conversationId)}.json`)
   }
 }

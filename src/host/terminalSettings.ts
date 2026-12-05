@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { buildSanitizedChildEnv } from '@fluxos/platform/envScrubber'
 
 /** Terminal-client preferences; they are not part of the kernel configuration. */
 export interface TerminalSettings {
@@ -42,7 +43,8 @@ export function statusLineText(output: string): string {
 /** Runs the user's status-line command with the session state on stdin; '' on failure or timeout. */
 export function runStatusLine(command: string, cwd: string, input: unknown): Promise<string> {
   return new Promise(resolve => {
-    const child = spawn(process.env.SHELL || '/bin/sh', ['-c', command], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    const env = buildSanitizedChildEnv({ baseEnv: process.env })
+    const child = spawn(process.env.SHELL || '/bin/sh', ['-c', command], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
     let output = ''
     const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('') }, STATUS_LINE_TIMEOUT_MS)
     child.stdout!.on('data', (chunk: Buffer) => { if (output.length < STATUS_LINE_OUTPUT_LIMIT) output += chunk.toString('utf8') })

@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 import { summarizeTurnRangeDiff, type RewindMode, type TerminalHost, type TurnDiffStats } from '../../host/terminalHost'
 import { splitShellContext } from '../../host/shellContext'
+import { MUTATING_FILE_TOOLS } from '../../host/toolNames'
 import { getLocale, t } from '../../i18n'
 import { displayWidth, stripAnsi, truncateAnsi, wrapAnsi } from '../../terminal/index.js'
 import type { EditorState } from '../editorModel.js'
@@ -19,8 +20,6 @@ import {
   type NativeForm,
   type ScrollWindowState,
 } from './formPrimitives.js'
-
-const MUTATING_TOOLS = new Set(['write_file', 'replace_file', 'edit_file', 'multi_edit', 'apply_patch', 'delete_file'])
 
 interface RewindEntry {
   id: string
@@ -131,12 +130,12 @@ export class RewindForm implements NativeForm {
           replyPreview = cleanPreviewSnippet(stepTurn.content, 110)
         }
         for (const call of stepTurn.toolCalls ?? []) {
-          if (MUTATING_TOOLS.has(call.name)) turnEdits++
+          if (MUTATING_FILE_TOOLS.has(call.name)) turnEdits++
         }
       }
       for (let j = idx; j < allTurns.length; j++) {
         for (const call of allTurns[j]!.toolCalls ?? []) {
-          if (MUTATING_TOOLS.has(call.name)) droppedEdits++
+          if (MUTATING_FILE_TOOLS.has(call.name)) droppedEdits++
         }
       }
 

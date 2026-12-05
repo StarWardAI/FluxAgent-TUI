@@ -335,9 +335,12 @@ export function executeSlashCommand(ctx: SlashCommandContext, raw: string): bool
       if (!args) { ctx.openForm('model'); return true }
       if (ctx.busy) { ctx.notice('warning', t('model.busy')); return false }
       host.modelChoices().then(choices => {
+        if (ctx.isDestroyed()) return
         host.selectModel(args, choices.models.find(model => model.model === args))
         ctx.notice('success', t('model.changed', { model: clean(args) }))
-      }).catch(error => ctx.report(error))
+      }).catch(error => {
+        if (!ctx.isDestroyed()) ctx.report(error)
+      })
       return true
     }
     case 'setup':
@@ -471,6 +474,7 @@ export function executeSlashCommand(ctx: SlashCommandContext, raw: string): bool
       ctx.detail(t('context.title'), renderContextVisualization({
         status: host.status(),
         usage: host.usage(),
+        detailedUsage: host.detailedUsage?.(),
         memoryFiles: host.memoryFiles(),
         transcript: ctx.transcript,
         compactedSegments: host.compactedSegmentsCount(),

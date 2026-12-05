@@ -232,7 +232,15 @@ export class ConversationSession {
       reservoir: engine.getContextReservoir(),
       compaction: engine.getContextCompactionState(),
     }
-    const apply = (history: AgentTurn[], events?: readonly AnyConversationEvent[]) => {
+    const apply = (
+      history: AgentTurn[],
+      events?: readonly AnyConversationEvent[],
+      contextState?: {
+        contextSegments: ReturnType<typeof engine.getContextSegments>
+        contextReservoir: ReturnType<typeof engine.getContextReservoir>
+        contextCompactionState: ReturnType<typeof engine.getContextCompactionState>
+      },
+    ) => {
       const id = this.id
       this.normalizer.activate(id, id)
       this.log.activate(id, id)
@@ -243,20 +251,24 @@ export class ConversationSession {
         this.append(this.normalizer.restoreTurns(history))
       }
       this.conversations.replaceCanonicalEvents(this.log.getEvents())
-      engine.restoreFromTurns(history, { emitRunState: false, emitRuntimeEvents: false })
+      engine.restoreConversationState(history, {
+        contextSegments: contextState?.contextSegments ?? [],
+        contextReservoir: contextState?.contextReservoir ?? [],
+        contextCompactionState: contextState?.contextCompactionState ?? null,
+        emitRunState: false,
+        emitRuntimeEvents: false,
+      })
     }
     try {
       apply(retained)
-      engine.setContextSegments([])
-      engine.setContextReservoir([])
-      engine.setContextCompactionState(null)
       this.conversations.rewriteCurrentSnapshot()
     } catch (error) {
       this.generation = previous.generation
-      apply(turns, previous.events)
-      engine.setContextSegments(previous.segments)
-      engine.setContextReservoir(previous.reservoir)
-      engine.setContextCompactionState(previous.compaction)
+      apply(turns, previous.events, {
+        contextSegments: previous.segments,
+        contextReservoir: previous.reservoir,
+        contextCompactionState: previous.compaction,
+      })
       throw error
     }
     return turns[index]!

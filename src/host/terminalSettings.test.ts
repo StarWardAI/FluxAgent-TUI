@@ -26,4 +26,16 @@ describe('terminal settings', () => {
     expect(await runStatusLine(`node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).model))'`, tmpdir(), { model: 'm-1' })).toBe('m-1')
     expect(await runStatusLine('echo nope; exit 3', tmpdir(), {})).toBe('')
   })
+
+  it('scrubs sensitive API key environment variables from status-line child processes', async () => {
+    const prevKey = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'sk-secret-should-not-leak'
+    try {
+      const leaked = await runStatusLine(`node -e 'console.log(process.env.OPENAI_API_KEY || "SCRUBBED")'`, tmpdir(), {})
+      expect(leaked).toBe('SCRUBBED')
+    } finally {
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = prevKey
+    }
+  })
 })

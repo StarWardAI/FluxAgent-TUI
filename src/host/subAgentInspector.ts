@@ -294,6 +294,8 @@ export function listSubAgentDetails(session: ConversationSession): SubAgentInspe
   })
 }
 
+const MAX_CURSOR_PAGES = 200
+
 export function readSubAgentDetail(session: ConversationSession, id: string): SubAgentInspectDetail | null {
   const summary = listSubAgentDetails(session).find(item => item.id === id || item.agentId === id)
   if (!summary) return null
@@ -303,6 +305,7 @@ export function readSubAgentDetail(session: ConversationSession, id: string): Su
   const transcript: SubAgentTranscriptEntry[] = []
   let finalText: string | undefined
   const TAIL_LIMIT = 80
+  let childReadError: unknown
 
   if (summary.agentId && childController) {
     try {
@@ -311,8 +314,13 @@ export function readSubAgentDetail(session: ConversationSession, id: string): Su
         const tailCursor = Math.max(0, detail.total - TAIL_LIMIT)
         detail = childController.read(summary.agentId, ownerId, tailCursor, TAIL_LIMIT)
         let collected = [...detail.items]
-        while (detail.nextCursor !== undefined) {
-          detail = childController.read(summary.agentId, ownerId, detail.nextCursor, TAIL_LIMIT)
+        let cursor = tailCursor
+        let pages = 0
+        while (detail.nextCursor !== undefined && pages < MAX_CURSOR_PAGES) {
+          if (detail.nextCursor === cursor) break
+          cursor = detail.nextCursor
+          pages++
+          detail = childController.read(summary.agentId, ownerId, cursor, TAIL_LIMIT)
           collected = [...collected, ...detail.items].slice(-TAIL_LIMIT)
         }
         detail = { ...detail, items: collected.slice(-TAIL_LIMIT) }
@@ -322,9 +330,12 @@ export function readSubAgentDetail(session: ConversationSession, id: string): Su
         const entry = mapChildTranscriptItem(item)
         if (entry) transcript.push(entry)
       }
-    } catch {}
+    } catch (error: unknown) {
+      childReadError = error
+    }
   }
 
+  let taskReadError: unknown
   const task = session.runtime.subAgentTaskManager.getTask(summary.id)
   if (task) {
     const res = task.result as SubAgentResult | undefined
@@ -349,8 +360,16 @@ export function readSubAgentDetail(session: ConversationSession, id: string): Su
             transcript.push({ kind: 'error', text: rec.error, timestamp: rec.timestamp })
           }
         }
-      } catch {}
+      } catch (error: unknown) {
+        taskReadError = error
+      }
     }
+  }
+
+  if (transcript.length === 0 && (childReadError || taskReadError)) {
+    const err = taskReadError ?? childReadError
+    const message = err instanceof Error ? err.message : String(err)
+    transcript.push({ kind: 'error', text: `Unable to load subagent transcript: ${message}` })
   }
 
   return {
@@ -382,7 +401,13 @@ export async function stopSubAgent(session: ConversationSession, id: string): Pr
   const targetId = matched?.id ?? id
   try {
     return await session.engine.stopSubAgentTask(targetId)
-  } catch {
-    return await session.runtime.subAgentTaskManager.stopTask(targetId, 'Stopped from terminal')
+  } catch (engineError: unknown) {
+    try {
+      return await session.runtime.subAgentTaskManager.stopTask(targetId, 'Stopped from terminal')
+    } catch (fallbackError: unknown) {
+      const engineMsg = engineError instanceof Error ? engineError.message : String(engineError)
+      const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+      throw new Error(`Failed to stop subagent ${targetId}: ${fallbackMsg} (engine: ${engineMsg})`)
+    }
   }
 }

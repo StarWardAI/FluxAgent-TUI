@@ -369,25 +369,24 @@ describe('TerminalHost', () => {
     expect(toolOutputs).toContain('AURORA_MEM_992')
   })
 
-  it('detects live Desktop leases in terminal-instances/ and desktop-instances/ (including EPERM) and skips recoverInterruptedConversations', async () => {
+  it('detects live sibling terminal leases in terminal-instances/ (including EPERM) and skips recoverInterruptedConversations', async () => {
     const leaseDirRoot = join(root, 'cross-lease-data')
     mkdirSync(join(leaseDirRoot, 'terminal-instances'), { recursive: true })
-    mkdirSync(join(leaseDirRoot, 'desktop-instances'), { recursive: true })
 
-    // 1. Desktop lease file without token in terminal-instances/ -> sole: false
+    // 1. Live lease file without token in terminal-instances/ -> sole: false
     writeFileSync(
-      join(leaseDirRoot, 'terminal-instances', `desktop-${process.pid}.json`),
+      join(leaseDirRoot, 'terminal-instances', `sibling-${process.pid}.json`),
       JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
     )
     const lease1 = new InstanceLeases(leaseDirRoot)
     expect(lease1.register()).toEqual({ sole: false })
     lease1.releaseAll()
-    rmSync(join(leaseDirRoot, 'terminal-instances', `desktop-${process.pid}.json`), { force: true })
+    rmSync(join(leaseDirRoot, 'terminal-instances', `sibling-${process.pid}.json`), { force: true })
 
-    // 2. Desktop lease file in desktop-instances/ + EPERM treated as alive -> sole: false & no global recovery
+    // 2. Lease file in terminal-instances/ + EPERM treated as alive -> sole: false & no global recovery
     const epermPid = 999_991
     writeFileSync(
-      join(leaseDirRoot, 'desktop-instances', `desktop-${epermPid}.json`),
+      join(leaseDirRoot, 'terminal-instances', `sibling-${epermPid}.json`),
       JSON.stringify({ pid: epermPid, startedAt: Date.now() }),
     )
     const realKill = process.kill.bind(process)
@@ -401,12 +400,12 @@ describe('TerminalHost', () => {
     const recoverSpy = vi.spyOn(ConversationRepositoryV2.prototype, 'recoverInterruptedConversations')
     try {
       expect(processAlive(epermPid)).toBe(true)
-      const hostWithDesktop = await TerminalHost.open({
+      const hostWithSibling = await TerminalHost.open({
         workspacePath: join(root, 'workspace'),
         dataRoot: leaseDirRoot,
         connectMcp: false,
       })
-      hosts.push(hostWithDesktop)
+      hosts.push(hostWithSibling)
       expect(recoverSpy).not.toHaveBeenCalled()
     } finally {
       recoverSpy.mockRestore()
