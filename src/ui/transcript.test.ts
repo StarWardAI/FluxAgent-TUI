@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import stripAnsi from 'strip-ansi'
 import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import { DIRECT_COMMAND_NAMES } from './appTypes'
 import { renderMarkdown } from './markdown'
 import { blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript } from './transcript'
-import { diffPreview, sanitizeTerminalText, toolResultSummary } from './toolPresentation'
+import { diffPreview, proposedDiff, sanitizeTerminalText, toolResultSummary } from './toolPresentation'
 
 const call = (id: string): ToolCall => ({ id, name: 'read_file', arguments: { path: `src/${id}.ts` } })
 const result = (id: string, output = `${id} output`): ToolResult => ({ toolCallId: id, name: 'read_file', output, isError: false })
@@ -174,6 +175,47 @@ describe('retained transcript source', () => {
       liveOutput: undefined,
     })
   })
+
+  it('matches runtime-task:updated live previews by toolCallId/taskId before falling back to command equality', () => {
+    let state = reduceAgentEvent(createTranscript(), { type: 'tool:call', toolCall: { id: 'cmd-1', name: 'run_command', arguments: { command: 'npm test' } } })
+    state = reduceAgentEvent(state, { type: 'tool:call', toolCall: { id: 'cmd-2', name: 'run_command', arguments: { command: 'npm test' } } })
+    state = reduceAgentEvent(state, {
+      type: 'runtime-task:updated',
+      task: {
+        id: 'task-a',
+        kind: 'shell',
+        status: 'running',
+        command: 'npm test',
+        startedAt: 1,
+        updatedAt: 2,
+        interactive: false,
+        restartPolicy: 'never',
+        metadata: { toolCallId: 'cmd-1', livePreview: 'first runner output' },
+      },
+    })
+    expect(state.blocks[0]).toMatchObject({ kind: 'tool', liveOutput: 'first runner output' })
+    const secondBlock = state.blocks[1]
+    expect(secondBlock?.kind).toBe('tool')
+    if (secondBlock?.kind === 'tool') {
+      expect(secondBlock.liveOutput).toBeUndefined()
+    }
+
+    state = reduceAgentEvent(state, {
+      type: 'runtime-task:updated',
+      task: {
+        id: 'cmd-2',
+        kind: 'shell',
+        status: 'running',
+        command: 'npm test',
+        startedAt: 1,
+        updatedAt: 3,
+        interactive: false,
+        restartPolicy: 'never',
+        metadata: { livePreview: 'second runner output' },
+      },
+    })
+    expect(state.blocks[1]).toMatchObject({ kind: 'tool', liveOutput: 'second runner output' })
+  })
 })
 
 describe('terminal Markdown and tool evidence', () => {
@@ -200,5 +242,28 @@ describe('terminal Markdown and tool evidence', () => {
       { kind: 'add', text: 'B', line: 2 },
       { kind: 'context', text: 'c', line: 3 },
     ])
+  })
+  it('keeps added/removed code lines starting with ++ or -- in proposedDiff while skipping diff headers', () => {
+    const patch = [
+      '--- a/src/counter.ts',
+      '+++ b/src/counter.ts',
+      '@@ -1,3 +1,3 @@',
+      '---flag',
+      '+++count',
+      '-old',
+      '+new',
+    ].join('\n')
+    expect(proposedDiff({ id: 'p1', name: 'apply_patch', arguments: { patch } })).toEqual([
+      { kind: 'remove', text: '--flag' },
+      { kind: 'add', text: '++count' },
+      { kind: 'remove', text: 'old' },
+      { kind: 'add', text: 'new' },
+    ])
+  })
+  it('includes sandbox and hooks in DIRECT_COMMAND_NAMES derived from built-in commands', () => {
+    expect(DIRECT_COMMAND_NAMES.has('sandbox')).toBe(true)
+    expect(DIRECT_COMMAND_NAMES.has('hooks')).toBe(true)
+    expect(DIRECT_COMMAND_NAMES.has('quit')).toBe(true)
+    expect(DIRECT_COMMAND_NAMES.has('status')).toBe(true)
   })
 })

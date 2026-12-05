@@ -48,10 +48,6 @@ function stripShellOuterWrapper(rawCommand: string): string {
   return match ? match[2]!.trim() : trimmed
 }
 
-export function isBenignExplorationExit(_call: ToolCall, _result: ToolResult | undefined): boolean {
-  return false
-}
-
 export function classifyExplorationCall(call: ToolCall): ExplorationCategory | null {
   if (call.name === 'read_file' || call.name === 'read_tool_result') return 'read'
   if (call.name === 'search_content' || call.name === 'search_files' || call.name === 'code_navigation') return 'search'
@@ -149,7 +145,7 @@ export function toolTarget(call: ToolCall, workspacePath?: string): string {
   if (pathVal && ['read_file', 'write_file', 'replace_file', 'edit_file', 'multi_edit', 'apply_patch', 'delete_file', 'list_directory', 'code_navigation'].includes(call.name)) {
     return compactPathMiddle(formatDisplayPath(pathVal, workspacePath), 64)
   }
-  return stringArg(call, 'command', 'display_title', 'url', 'host', 'scriptId', 'target', 'operation', 'format', 'path', 'pattern', 'query', 'urls', 'objective', 'name') ?? ''
+  return stringArg(call, 'command', 'display_title', 'url', 'host', 'target', 'operation', 'format', 'path', 'pattern', 'query', 'urls', 'objective', 'name') ?? ''
 }
 
 export function toolTitle(call: ToolCall, workspacePath?: string): { verb: string; target: string } {
@@ -346,7 +342,9 @@ export function proposedDiff(call: ToolCall | undefined): DiffPreviewLine[] {
   if (typeof content === 'string') return content.split('\n').slice(0, 12).map((text, idx) => ({ kind: 'add' as const, text, line: idx + 1 }))
   const patch = call.arguments.patch
   if (typeof patch === 'string') {
-    return patch.split('\n').filter(line => /^[+-](?![+-])/.test(line)).slice(0, 12)
+    return patch.split('\n')
+      .filter(line => (line.startsWith('+') || line.startsWith('-')) && !/^(?:\+\+\+|---)[ \t]/.test(line))
+      .slice(0, 12)
       .map(line => ({ kind: line.startsWith('+') ? 'add' as const : 'remove' as const, text: line.slice(1) }))
   }
   return []

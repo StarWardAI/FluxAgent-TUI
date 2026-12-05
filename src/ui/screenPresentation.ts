@@ -12,7 +12,6 @@ import {
   classifyExplorationCall,
   compactExplorationTarget,
   compactShellHeaderTarget,
-  isBenignExplorationExit,
   isCompactRetrieval,
   resultDiff,
   sanitizeTerminalText,
@@ -123,6 +122,10 @@ function markdownState(source: string, streaming: boolean, previous?: MarkdownSt
   }
 }
 
+/* eslint-disable no-control-regex -- Match optional SGR sequences around the code quote rail. */
+const CODE_RAIL_PATTERN = new RegExp(`^(?:\\x1b\\[[0-9;:]*m)*  ${glyphs.quoteBar} (?:\\x1b\\[[0-9;:]*m)*`)
+/* eslint-enable no-control-regex */
+
 function linesFor(
   block: Block,
   text: string,
@@ -136,7 +139,6 @@ function linesFor(
   const rows: TranscriptRow[] = []
   const logical = text.split('\n')
   let logicalOffset = 0
-  const railPattern = new RegExp(`^(?:\\x1b\\[[0-9;:]*m)*  ${glyphs.quoteBar} (?:\\x1b\\[[0-9;:]*m)*`)
 
   for (let line = 0; line < logical.length; line++) {
     const value = logical[line]!
@@ -145,7 +147,7 @@ function linesFor(
     let codeRail = ''
     let remainder = value
     if (preserveIndent) {
-      const match = railPattern.exec(value)
+      const match = CODE_RAIL_PATTERN.exec(value)
       if (match) {
         codeRail = match[0]
         remainder = value.slice(codeRail.length)
@@ -371,7 +373,6 @@ function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPr
   const summary = result ? toolResultSummary(block.call, result) : undefined
   const diff = result ? resultDiff(result, Infinity) : []
   const declined = result?.errorKind === 'permission'
-  const benignExit = isBenignExplorationExit(block.call, result)
   const output = result ? sanitizeTerminalText(declined ? result.output : toolEvidenceOutput(block.call, result)) : ''
   const command = result?.data?.kind === 'command' ? result.data : undefined
   const isShellCall = block.call.name === 'run_command' || Boolean(command)
@@ -380,7 +381,7 @@ function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPr
     ? sanitizeTerminalText(shellHeader.head).replace(/\s+/g, ' ').trim()
     : sanitizeTerminalText(rawTarget).replace(/\s+/g, ' ').trim()
   const scriptExtraLines = shellHeader?.extraLines ?? 0
-  const failed = block.status === 'failed' && !declined && !benignExit
+  const failed = block.status === 'failed' && !declined
   const interrupted = block.status === 'interrupted'
 
   const elapsedMs = (options.spinnerFrame ?? 0) * 50
@@ -657,12 +658,29 @@ const FILE_MUTATION_TOOLS = new Set([
 
 function isEffectiveToolFailure(block: ToolBlock): boolean {
   if (block.result?.errorKind === 'permission') return false
-  if (isBenignExplorationExit(block.call, block.result)) return false
   if (block.status === 'failed') return true
   return Boolean(block.result && toolResultFailed(block.result))
 }
 
 type GroupCandidateKind = 'exploration_ok' | 'exploration_err' | 'command_ok' | 'ungroupable'
+type GroupableCandidateKind = Exclude<GroupCandidateKind, 'ungroupable'>
+
+function explorationPrefixLength(kinds: readonly GroupableCandidateKind[]): number {
+  let count = 0
+  for (const kind of kinds) {
+    if (kind === 'exploration_ok' || kind === 'exploration_err') count++
+    else break
+  }
+  return count
+}
+
+function meetsFullActivityGroupThreshold(
+  kinds: readonly GroupableCandidateKind[],
+  previewLines?: number,
+): boolean {
+  return kinds.length >= 3
+    || (kinds.length >= 2 && previewLines !== 0 && kinds.every(kind => kind === 'command_ok'))
+}
 
 function classifyGroupCandidate(block: ToolBlock, pendingToolCallId?: string): GroupCandidateKind {
   if (pendingToolCallId && block.call.id === pendingToolCallId) return 'ungroupable'
@@ -715,7 +733,8 @@ function collectActivityGroup(
     break
   }
 
-  if (!items.some(it => it.kind !== 'exploration_err')) return null
+  const kinds = items.map(it => it.kind)
+  if (!kinds.some(kind => kind !== 'exploration_err')) return null
 
   const segmentEnd = cursor
   const anyRunning = items.some(it => it.block.status === 'running')
@@ -725,18 +744,11 @@ function collectActivityGroup(
   // State-invariant grouping (same rule active & settled so groups NEVER pop open when prose starts):
   // - >= 3 consecutive groupable tool steps, OR >= 2 consecutive pure commands (unless previewLines === 0)
   // - >= 2 consecutive exploration steps, OR 1 standalone exploration step
-  if (
-    items.length >= 3
-    || (items.length >= 2 && previewLines !== 0 && items.every(it => it.kind === 'command_ok'))
-  ) {
+  if (meetsFullActivityGroupThreshold(kinds, previewLines)) {
     return { group: items.map(it => it.block), nextIndex: segmentEnd, isActiveGroup: isTailActive }
   }
 
-  const expPrefix: typeof items = []
-  for (const it of items) {
-    if (it.kind === 'exploration_ok' || it.kind === 'exploration_err') expPrefix.push(it)
-    else break
-  }
+  const expPrefix = items.slice(0, explorationPrefixLength(kinds))
   if (expPrefix.length >= 2 && expPrefix.some(it => it.kind === 'exploration_ok')) {
     const prefixEnd = expPrefix.at(-1)!.endIdx
     const prefixAtTail = !hasNonTelemetryAfter(blocks, prefixEnd, pendingToolCallId) && prefixEnd === segmentEnd
@@ -1339,24 +1351,17 @@ export function createTranscriptPresentation(maxVariants = 4) {
         }
 
         const firstTool = tools[0]!
-        const hasNonErrTool = tools.some(it => it.candidate !== 'exploration_err')
-        const expPrefixLen = (() => {
-          let n = 0
-          for (const t of tools) {
-            if (t.candidate === 'exploration_ok' || t.candidate === 'exploration_err') n++
-            else break
-          }
-          return n
-        })()
+        const kinds = tools.map(it => it.candidate)
+        const hasNonErrTool = kinds.some(kind => kind !== 'exploration_err')
+        const expPrefixLen = explorationPrefixLength(kinds)
         const formsCompressedGroup = hasNonErrTool && (
-          tools.length >= 3
-          || (tools.length >= 2 && options.previewLines !== 0 && tools.every(t => t.candidate === 'command_ok'))
-          || (expPrefixLen === tools.length && tools.some(t => t.candidate === 'exploration_ok'))
+          meetsFullActivityGroupThreshold(kinds, options.previewLines)
+          || (expPrefixLen === kinds.length && kinds.some(kind => kind === 'exploration_ok'))
         )
 
         const lastSegItem = currentSegment.at(-1)!
         const trailingActiveThought = lastSegItem.kind === 'thinking' && lastSegItem.block.active
-          ? (latestStreamingThoughtPreview(lastSegItem.block.text) || (en() ? '…' : '…'))
+          ? (latestStreamingThoughtPreview(lastSegItem.block.text) || '…')
           : ''
 
         if (!isOpeningSegment && formsCompressedGroup) {

@@ -17,7 +17,7 @@
     "dist/"
   ],
   "fluxOsVersion": "1.0.1",
-  "fluxOsRevision": "cc7146e560635463633cb79cc87cd16d65f73edc",
+  "fluxOsRevision": "f855a20edebfd0979ad5c98382890edc3076c5d0",
   "allowScripts": {
     "esbuild@0.28.2": true,
     "node-pty@1.1.0": true

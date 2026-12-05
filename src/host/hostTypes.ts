@@ -37,6 +37,11 @@ export type HostEvent =
 
 export type SubmitResult = 'started' | 'steering' | 'queued'
 
+/** Detects whether an `ask:user` prompt is a tool/action permission confirmation. */
+export function isPermissionRequest(request: { options?: readonly string[] }): boolean {
+  return Boolean(request.options?.includes('allow-once') && request.options?.includes('deny'))
+}
+
 export type RewindMode = 'both' | 'conversation' | 'code'
 
 export interface TurnDiffStats {

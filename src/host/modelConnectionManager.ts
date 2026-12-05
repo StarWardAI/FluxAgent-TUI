@@ -15,7 +15,7 @@ import { discoverModelPresets, type ModelDiscoveryResult } from '@fluxos/models/
 import { normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
 import { inferProviderFromBaseUrl } from '@fluxos/models/normalizeBaseUrl'
 import { loadProfile } from '@fluxos/models/profile'
-import type { ConversationSession } from './conversationSession'
+import { TERMINAL_SURFACE_PROMPT, type ConversationSession } from './conversationSession'
 import type { HostEvent, HostStatus, ModelChoices, ModelConnectionInput } from './hostTypes'
 
 export function isModelConfigured(config: FluxAgentConfig): boolean {
@@ -69,13 +69,8 @@ export function applySessionRuntimeOverrides(
   allowedToolsOverride?: readonly string[],
   disallowedToolsOverride?: readonly string[],
 ): void {
-  const surfacePrompt = [
-    'You are running in the FluxAgent terminal client.',
-    'Your replies are rendered as Markdown in a monospace terminal that may be narrow.',
-    'Prefer short paragraphs, lists and fenced code blocks. Avoid HTML, wide tables and decorative formatting.',
-  ].join(' ')
   if (systemPromptOverride !== undefined) {
-    const combined = [surfacePrompt, systemPromptOverride].filter(Boolean).join('\n\n')
+    const combined = [TERMINAL_SURFACE_PROMPT, systemPromptOverride].filter(Boolean).join('\n\n')
     session.engine.updateRuntimeConfiguration({ profileSystemPrompt: composeRuntimeProfileSystemPrompt(loadProfile(), combined) })
   }
   if (allowedToolsOverride !== undefined || disallowedToolsOverride !== undefined) {
@@ -261,11 +256,7 @@ export function readDetailedTokenUsage(session: ConversationSession): {
   cacheHitRate: number
   turns: number
 } {
-  const engine = session.engine as unknown as {
-    getDetailedTokenUsage?: () => { input: number; output: number; cached: number; reasoning: number; cacheHitRate: number; turns: number }
-  }
-  if (typeof engine.getDetailedTokenUsage === 'function') return engine.getDetailedTokenUsage()
-  return { ...session.engine.getTokenUsage(), cached: 0, reasoning: 0, cacheHitRate: 0, turns: 0 }
+  return session.engine.getDetailedTokenUsage()
 }
 
 export function compactSessionContext(deps: {

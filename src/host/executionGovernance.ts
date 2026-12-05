@@ -79,13 +79,7 @@ export interface ExecutionGovernanceContext {
 
 function resolveHookEngine(session: ConversationSession | undefined): HookEngine | null {
   if (!session) return null
-  const runtimeWithHooks = session.runtime as typeof session.runtime & { hookEngine?: HookEngine | null }
-  if (runtimeWithHooks.hookEngine) return runtimeWithHooks.hookEngine
-  const engineWithHooks = session.engine as unknown as {
-    getHookEngine?: () => HookEngine | null
-    hookEngine?: HookEngine | null
-  }
-  return engineWithHooks.getHookEngine?.() ?? engineWithHooks.hookEngine ?? null
+  return session.runtime.hookEngine ?? session.engine.getHookEngine()
 }
 
 export class ExecutionGovernance {
@@ -124,18 +118,12 @@ export class ExecutionGovernance {
       return
     }
     this.lastSyncedTrustDigest = verifiedDigest
-    const extensibleRuntime = session.runtime as typeof session.runtime & {
-      refreshProjectExecutionTrust?: (trustedProjectDigest: string | null) => void
-    }
-    extensibleRuntime.refreshProjectExecutionTrust?.(verifiedDigest)
+    session.runtime.refreshProjectExecutionTrust(verifiedDigest)
     if (hookEngine) {
       hookEngine.setWorkspaceTrusted(trusted)
       if (forceReload) hookEngine.reload()
     }
-    const engineInternal = session.engine as unknown as {
-      permissions?: { setWorkspaceTrusted?: (isTrusted: boolean) => void }
-    }
-    engineInternal.permissions?.setWorkspaceTrusted?.(trusted)
+    session.engine.getPermissions().setWorkspaceTrusted(trusted)
   }
 
   mcpServers(): McpServerStatus[] {

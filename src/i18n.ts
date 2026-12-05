@@ -346,11 +346,11 @@ PageUp / PageDown 或滚轮浏览 · Ctrl+End 回到最新 · Ctrl+D 退出`,
   -p, --print [问题]            无交互运行一次，只输出最终回答；stdin 内容会拼在问题后
   --output-format <格式>        text（默认）、json 或 stream-json（实时 NDJSON 流），仅用于 -p
   --max-turns <轮数>            最大模型轮数上限，仅用于 -p
-  --approval <策略>             本次运行的审批策略，仅用于 -p；默认拒绝所有需要批准的操作
-  --model <模型ID>              仅对本次 -p 运行临时覆盖模型（不改写 config.json）
-  --system-prompt <文本>        为本次 -p 运行附加自定义系统提示词
-  --allowed-tools <csv>         限制本次 -p 运行允许调用的工具白名单
-  --disallowed-tools <csv>      限制本次 -p 运行禁止调用的工具黑名单
+  --approval <策略>             本次运行的审批策略（ask|agent|full）；-p 模式下默认拒绝所有需要批准的操作
+  --model <模型ID>              仅对本次运行临时覆盖模型（不改写 config.json）
+  --system-prompt <文本>        为本次运行附加自定义系统提示词
+  --allowed-tools <csv>         限制本次运行允许调用的工具白名单
+  --disallowed-tools <csv>      限制本次运行禁止调用的工具黑名单
   --json-schema <json>          校验最终回答符合给定 JSON Schema，不满足时退出码非 0
   -h, --help                    显示帮助
   -v, --version                 显示版本`,
@@ -711,11 +711,11 @@ Options
   -p, --print [prompt]        Run once without interaction and print only the final answer; stdin is appended
   --output-format <format>    text (default), json, or stream-json (live NDJSON); -p only
   --max-turns <n>             Maximum model turns; -p only
-  --approval <policy>         Approval policy for this run; -p only. By default every approval request is denied
-  --model <id>                Ephemeral model override for this -p run (does not modify config.json)
-  --system-prompt <text>      Custom system prompt appendix for this -p run
-  --allowed-tools <csv>       Allowlisted tool names for this -p run
-  --disallowed-tools <csv>    Disallowed tool names for this -p run
+  --approval <policy>         Approval policy for this run (ask|agent|full); under -p, unapproved requests are denied by default
+  --model <id>                Ephemeral model override for this run (does not modify config.json)
+  --system-prompt <text>      Custom system prompt appendix for this run
+  --allowed-tools <csv>       Allowlisted tool names for this run
+  --disallowed-tools <csv>    Disallowed tool names for this run
   --json-schema <json>        Validate final output as JSON matching the given JSON Schema; -p only
   -h, --help                  Show help
   -v, --version               Show version`,

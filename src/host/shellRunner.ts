@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { buildSanitizedChildEnv } from '@fluxos/platform/envScrubber'
 import { createProcessTerminator, type ProcessTerminationReceipt } from '@fluxos/platform/process'
-import type { WorkspaceDiffSnapshot } from '../ui/diffViewer'
+import { parseWorkspaceGitDiff, type WorkspaceDiffSnapshot } from './diffSnapshot'
 import type { ShellResult } from './shellContext'
 
 const SHELL_OUTPUT_LIMIT = 64 * 1024
@@ -19,7 +19,6 @@ export async function collectWorkspaceGitDiff(workspacePath: string): Promise<Wo
   const diffHead = await runGit(['diff', 'HEAD', '--no-color', '--unified=2'])
   const diffText = diffHead.ok ? diffHead.stdout : (await runGit(['diff', '--no-color', '--unified=2'])).stdout
   const branch = branchRes.ok ? branchRes.stdout.trim() : undefined
-  const { parseWorkspaceGitDiff } = await import('../ui/diffViewer')
   return parseWorkspaceGitDiff(statusRes.stdout, diffText, workspacePath, branch)
 }
 

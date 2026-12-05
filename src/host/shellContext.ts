@@ -12,7 +12,7 @@ const ENTRY = /<shell_command exit="(-?\d+|signal)">\n\$ (.*)\n([\s\S]*?)<\/shel
 export function formatShellContext(results: readonly ShellResult[]): string {
   if (!results.length) return ''
   const entries = results.map(result => {
-    const output = result.output.replace(/<\/shell_command>/g, '<\\/shell_command>').replace(/\n?$/, '\n')
+    const output = result.output.replace(/<\/(shell_commands?)>/gi, '<\\/$1>').replace(/\n?$/, '\n')
     return `<shell_command exit="${result.exitCode ?? 'signal'}">\n$ ${result.command.replace(/\n/g, ' ')}\n${output}</shell_command>`
   })
   return [OPEN, 'The user ran these commands in the terminal before writing the message below.', ...entries, CLOSE].join('\n')
@@ -27,7 +27,7 @@ export function splitShellContext(content: string): { results: ShellResult[]; te
   const results = [...block.matchAll(ENTRY)].map(match => ({
     command: match[2]!,
     exitCode: match[1] === 'signal' ? null : Number(match[1]),
-    output: match[3]!.replace(/<\\\/shell_command>/g, '</shell_command>'),
+    output: match[3]!.replace(/<\\\/(shell_commands?)>/gi, '</$1>'),
   }))
   return { results, text: content.slice(end + CLOSE.length + 1).replace(/^\n+/, '') }
 }

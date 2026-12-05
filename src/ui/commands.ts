@@ -47,6 +47,13 @@ const BUILTIN: ReadonlyArray<{ name: string; description: MessageKey; argZh?: st
 ]
 
 const BUILTIN_NAMES = new Set(BUILTIN.map(command => command.name))
+const BUILTIN_ALIASES = ['status', 'quit'] as const
+
+/** Single source of truth for built-in slash commands that execute directly on Enter. */
+export const BUILTIN_COMMAND_NAMES: ReadonlySet<string> = new Set([
+  ...BUILTIN_NAMES,
+  ...BUILTIN_ALIASES,
+])
 
 function scoreCommandMatch(targetRaw: string, needle: string): { score: number; indices: number[] } | null {
   if (!needle) return { score: 1, indices: [] }

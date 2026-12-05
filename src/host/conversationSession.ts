@@ -11,10 +11,9 @@ import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/co
 import { ConversationManager } from '@fluxos/conversations/conversations/manager'
 import type { PersistedConversation } from '@fluxos/conversations/conversations/types'
 import { ConversationEventLog, ConversationEventNormalizer } from '@fluxos/conversations/events/index'
-import { redactComputerAgentEvent } from '@fluxos/conversations/privacy/computerPrivacy'
 import type { ProfileStorageLayout, WorkspaceBindingRecord } from '@fluxos/profiles'
 
-const TERMINAL_SURFACE_PROMPT = [
+export const TERMINAL_SURFACE_PROMPT = [
   'You are running in the FluxAgent terminal client.',
   'Your replies are rendered as Markdown in a monospace terminal that may be narrow.',
   'Prefer short paragraphs, lists and fenced code blocks. Avoid HTML, wide tables and decorative formatting.',
@@ -51,9 +50,9 @@ function inputId(): string {
   return `terminal-input-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function isAbort(error: unknown): boolean {
+export function isAbort(error: unknown): boolean {
   return (error as { aborted?: boolean } | null)?.aborted === true
-    || /abort/i.test(error instanceof Error ? error.message : String(error))
+    || (error instanceof Error && error.name === 'AbortError')
 }
 
 /** One conversation bound to one FluxOs runtime, journaled through canonical events. */
@@ -356,21 +355,17 @@ export class ConversationSession {
   }
 
   private handleAgentEvent(event: AgentEventType): void {
-    const projected = redactComputerAgentEvent(
-      event,
-      event.type === 'context:segment_created' ? this.engine.getFullConversationTurns() : [],
-    )
-    if (projected.type === 'stream:delta') {
-      if (this.answer && this.answer.turnId !== projected.turnId) this.flushAnswer()
-      if (this.answer) this.answer.text += projected.text
-      else this.answer = { ...projected }
+    if (event.type === 'stream:delta') {
+      if (this.answer && this.answer.turnId !== event.turnId) this.flushAnswer()
+      if (this.answer) this.answer.text += event.text
+      else this.answer = { ...event }
       this.answerTimer ??= setTimeout(() => this.flushAnswer(), ANSWER_FLUSH_MS)
       return
     }
     this.flushAnswer()
-    const committed = this.publish(this.normalizer.normalizeAgent(projected, { at: Date.now() }))
-    if (!committed && projected.type === 'turn:complete' && projected.turn.role === 'assistant') return
-    this.options.onAgentEvent(projected)
+    const committed = this.publish(this.normalizer.normalizeAgent(event, { at: Date.now() }))
+    if (!committed && event.type === 'turn:complete' && event.turn.role === 'assistant') return
+    this.options.onAgentEvent(event)
   }
 
   private flushAnswer(): void {

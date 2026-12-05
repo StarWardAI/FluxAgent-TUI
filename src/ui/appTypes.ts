@@ -1,8 +1,10 @@
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import type { AgentAttachment, AgentRunPhase, ApprovalPolicy } from '@fluxos/contracts/agentTypes'
 import type { HostEvent, SubmitOptions, TaskItem, TerminalHost } from '../host/terminalHost'
+import { isPermissionRequest } from '../host/hostTypes'
 import { t, type MessageKey } from '../i18n'
 import { sanitizeText, truncateAnsi, type TerminalFrame } from '../terminal/index.js'
+import { BUILTIN_COMMAND_NAMES } from './commands.js'
 import type { EditorState } from './editorModel.js'
 import type { ActivityPhase } from './motion.js'
 import type { SelectableRow } from './selection.js'
@@ -137,20 +139,14 @@ export const PERMISSION_KEYS = {
 
 export const POLICIES: Record<string, ApprovalPolicy> = { ask: 'ask', agent: 'agent', full: 'full' }
 
-export const DIRECT_COMMAND_NAMES = new Set([
-  'new', 'clear', 'resume', 'rename',
-  'plan', 'vibe', 'model', 'setup', 'retry', 'effort', 'permissions', 'context', 'compact', 'diff', 'copy',
-  'export', 'editor', 'todos', 'bashes', 'subagents', 'memory', 'init', 'mcp', 'cost', 'doctor', 'status',
-  'rewind', 'vim', 'statusline', 'motion', 'transcript', 'help', 'exit', 'quit',
-])
+export const DIRECT_COMMAND_NAMES = BUILTIN_COMMAND_NAMES
 
 export const ACTIVE_BACKGROUND = new Set(['starting', 'running', 'stopping'])
 export const FILE_REFRESH_MS = 10_000
 export const DOUBLE_ESCAPE_MS = 600
 export const STATUS_REFRESH_MS = 10_000
 
-export const isPermission = (request: PendingRequest): boolean =>
-  request.options.includes('allow-once') && request.options.includes('deny')
+export const isPermission = (request: PendingRequest): boolean => isPermissionRequest(request)
 
 export const clean = (text: string): string => sanitizeText(text)
 

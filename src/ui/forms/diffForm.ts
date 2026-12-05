@@ -1,6 +1,6 @@
 import type { TerminalHost } from '../../host/terminalHost'
 import { t } from '../../i18n'
-import type { WorkspaceDiffSnapshot } from '../diffViewer.js'
+import type { WorkspaceDiffSnapshot } from '../../host/diffSnapshot'
 import type { EditorState } from '../editorModel.js'
 import type { InputKey } from '../input.js'
 import { dashedRule, pairedLine } from '../layout.js'

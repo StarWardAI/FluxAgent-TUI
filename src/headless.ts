@@ -1,6 +1,7 @@
 import type { ApprovalPolicy } from '@fluxos/contracts/agentTypes'
+import { validateSchemaValue } from '@fluxos/platform/schemaValidation'
 import { t } from './i18n'
-import { isModelConfigured, type HostEvent, type TerminalHost } from './host/terminalHost'
+import { isModelConfigured, isPermissionRequest, type HostEvent, type TerminalHost } from './host/terminalHost'
 import type { RunSettlement } from './host/conversationSession'
 
 export type OutputFormat = 'text' | 'json' | 'stream-json'
@@ -53,171 +54,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function deepEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true
-  if (Array.isArray(left) && Array.isArray(right)) {
-    return left.length === right.length && left.every((item, idx) => deepEqual(item, right[idx]))
-  }
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const leftKeys = Object.keys(left)
-    const rightKeys = Object.keys(right)
-    return leftKeys.length === rightKeys.length
-      && leftKeys.every(key => Object.prototype.hasOwnProperty.call(right, key) && deepEqual(left[key], right[key]))
-  }
-  return false
-}
-
-function matchesSchemaType(value: unknown, expectedType: string): boolean {
-  switch (expectedType) {
-    case 'object':
-      return isPlainObject(value)
-    case 'array':
-      return Array.isArray(value)
-    case 'string':
-      return typeof value === 'string'
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value)
-    case 'integer':
-      return typeof value === 'number' && Number.isInteger(value)
-    case 'boolean':
-      return typeof value === 'boolean'
-    case 'null':
-      return value === null
-    default:
-      return true
-  }
-}
-
-/**
- * Lightweight structural JSON Schema validator supporting `type`, `required`,
- * `properties`, `additionalProperties`, `enum`, `const`, `items`, `minItems`/`maxItems`,
- * `minimum`/`maximum`, `minLength`/`maxLength`, `pattern`, and `allOf`/`anyOf`/`oneOf`.
- */
+/** Validates a parsed JSON value against a JSON Schema using `@fluxos/platform/schemaValidation`. */
 export function validateJsonSchema(
   value: unknown,
   schema: Record<string, unknown>,
   path = '$',
 ): string[] {
-  const errors: string[] = []
-
-  if (schema.type !== undefined) {
-    const types = Array.isArray(schema.type)
-      ? schema.type.filter((item): item is string => typeof item === 'string')
-      : typeof schema.type === 'string'
-        ? [schema.type]
-        : []
-    if (types.length > 0 && !types.some(expected => matchesSchemaType(value, expected))) {
-      errors.push(`${path}: expected type ${types.join(' | ')}, got ${value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value}`)
-      return errors
-    }
-  }
-
-  if (Object.prototype.hasOwnProperty.call(schema, 'const') && !deepEqual(value, schema.const)) {
-    errors.push(`${path}: expected const ${JSON.stringify(schema.const)}`)
-  }
-
-  if (Array.isArray(schema.enum) && !schema.enum.some(candidate => deepEqual(value, candidate))) {
-    errors.push(`${path}: value ${JSON.stringify(value)} is not in enum [${schema.enum.map(v => JSON.stringify(v)).join(', ')}]`)
-  }
-
-  if (typeof value === 'string') {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
-      errors.push(`${path}: string length ${value.length} < minLength ${schema.minLength}`)
-    }
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
-      errors.push(`${path}: string length ${value.length} > maxLength ${schema.maxLength}`)
-    }
-    if (typeof schema.pattern === 'string') {
-      try {
-        if (!new RegExp(schema.pattern).test(value)) {
-          errors.push(`${path}: string does not match pattern /${schema.pattern}/`)
-        }
-      } catch {}
-    }
-  }
-
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    if (typeof schema.minimum === 'number' && value < schema.minimum) {
-      errors.push(`${path}: ${value} < minimum ${schema.minimum}`)
-    }
-    if (typeof schema.maximum === 'number' && value > schema.maximum) {
-      errors.push(`${path}: ${value} > maximum ${schema.maximum}`)
-    }
-  }
-
-  if (isPlainObject(value)) {
-    if (Array.isArray(schema.required)) {
-      for (const reqKey of schema.required) {
-        if (typeof reqKey === 'string' && !Object.prototype.hasOwnProperty.call(value, reqKey)) {
-          errors.push(`${path}.${reqKey}: missing required property`)
-        }
-      }
-    }
-    const properties = isPlainObject(schema.properties) ? schema.properties : undefined
-    if (properties) {
-      for (const [propKey, propSchema] of Object.entries(properties)) {
-        if (Object.prototype.hasOwnProperty.call(value, propKey) && isPlainObject(propSchema)) {
-          errors.push(...validateJsonSchema(value[propKey], propSchema, `${path}.${propKey}`))
-        }
-      }
-    }
-    if (schema.additionalProperties === false) {
-      const allowedProps = properties ?? {}
-      for (const key of Object.keys(value)) {
-        if (!Object.prototype.hasOwnProperty.call(allowedProps, key)) {
-          errors.push(`${path}.${key}: unexpected additional property`)
-        }
-      }
-    } else if (isPlainObject(schema.additionalProperties)) {
-      for (const key of Object.keys(value)) {
-        if (!properties || !Object.prototype.hasOwnProperty.call(properties, key)) {
-          errors.push(...validateJsonSchema(value[key], schema.additionalProperties, `${path}.${key}`))
-        }
-      }
-    }
-  }
-
-  if (Array.isArray(value)) {
-    if (typeof schema.minItems === 'number' && value.length < schema.minItems) {
-      errors.push(`${path}: array length ${value.length} < minItems ${schema.minItems}`)
-    }
-    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) {
-      errors.push(`${path}: array length ${value.length} > maxItems ${schema.maxItems}`)
-    }
-    if (isPlainObject(schema.items)) {
-      const itemSchema = schema.items
-      value.forEach((element, idx) => {
-        errors.push(...validateJsonSchema(element, itemSchema, `${path}[${idx}]`))
-      })
-    } else if (Array.isArray(schema.items)) {
-      schema.items.forEach((tupleSchema, idx) => {
-        if (idx < value.length && isPlainObject(tupleSchema)) {
-          errors.push(...validateJsonSchema(value[idx], tupleSchema, `${path}[${idx}]`))
-        }
-      })
-    }
-  }
-
-  if (Array.isArray(schema.allOf)) {
-    for (const branch of schema.allOf) {
-      if (isPlainObject(branch)) errors.push(...validateJsonSchema(value, branch, path))
-    }
-  }
-  if (Array.isArray(schema.anyOf) && schema.anyOf.length > 0) {
-    const branches = schema.anyOf.filter(isPlainObject)
-    if (branches.length > 0 && !branches.some(branch => validateJsonSchema(value, branch, path).length === 0)) {
-      errors.push(`${path}: did not match any schema in anyOf`)
-    }
-  }
-  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
-    const branches = schema.oneOf.filter(isPlainObject)
-    const matched = branches.filter(branch => validateJsonSchema(value, branch, path).length === 0).length
-    if (branches.length > 0 && matched !== 1) {
-      errors.push(`${path}: expected exactly 1 matching schema in oneOf, matched ${matched}`)
-    }
-  }
-
-  return errors
+  const result = validateSchemaValue(schema, value, path)
+  return result.valid ? [] : [result.error ?? `${path}: schema validation failed`]
 }
 
 function resolveSchemaOption(raw: Record<string, unknown> | string | undefined): { schema?: Record<string, unknown>; error?: string } {
@@ -437,7 +281,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<number> {
 
         if (agentEvent.type !== 'ask:user' || !agentEvent.requestId) return
         const request = agentEvent
-        const permission = request.options?.includes('deny') ?? false
+        const permission = isPermissionRequest(request)
         if (permission) stderr.write(`${t('print.denied', { subject: request.command || request.path || request.toolName || request.question })}\n`)
         // The coordinator registers the request before announcing it; answer after this dispatch completes.
         setImmediate(() => host.respond(request.requestId!, permission ? 'deny' : NO_ANSWER))

@@ -1,13 +1,18 @@
 import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { DiffPreviewLine } from './toolPresentation.js'
 
-interface WorkspaceDiffFile {
+export interface DiffSnapshotLine {
+  readonly kind: 'add' | 'remove' | 'context' | 'gap'
+  readonly text: string
+  readonly line?: number
+}
+
+export interface WorkspaceDiffFile {
   readonly path: string
   readonly status: 'M' | 'A' | 'D' | 'R' | '?'
   readonly added: number
   readonly removed: number
-  readonly lines: readonly DiffPreviewLine[]
+  readonly lines: readonly DiffSnapshotLine[]
 }
 
 export interface WorkspaceDiffSnapshot {
@@ -55,7 +60,7 @@ export function parseWorkspaceGitDiff(
     const path = (pathMatch?.[2] ?? header.trim()).replace(/^"(.*)"$/, '$1')
     if (!path) continue
 
-    const previewLines: DiffPreviewLine[] = []
+    const previewLines: DiffSnapshotLine[] = []
     let added = 0
     let removed = 0
     let oldLine = 1
@@ -110,7 +115,7 @@ export function parseWorkspaceGitDiff(
         continue
       }
       const raw = content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
-      const lines: DiffPreviewLine[] = raw.slice(0, 80).map((text, idx) => ({
+      const lines: DiffSnapshotLine[] = raw.slice(0, 80).map((text, idx) => ({
         kind: 'add',
         text,
         line: idx + 1,

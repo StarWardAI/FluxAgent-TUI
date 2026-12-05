@@ -212,13 +212,23 @@ export function reduceAgentEvent(state: TranscriptState, event: AgentEventType, 
         ? event.task.metadata.livePreview
         : ''
       if (event.task.kind !== 'shell' || !livePreview) return state
-      const targetBlock = [...state.blocks].reverse().find(
-        (block): block is Extract<Block, { kind: 'tool' }> =>
-          block.kind === 'tool'
-          && block.status === 'running'
-          && block.call.name === 'run_command'
-          && (!event.task.command || block.call.arguments?.command === event.task.command),
-      )
+      const isRunningShellBlock = (block: Block): block is Extract<Block, { kind: 'tool' }> =>
+        block.kind === 'tool'
+        && block.status === 'running'
+        && block.call.name === 'run_command'
+      const taskToolCallId = typeof event.task.metadata?.toolCallId === 'string' && event.task.metadata.toolCallId
+        ? event.task.metadata.toolCallId
+        : undefined
+      const taskId = typeof event.task.metadata?.taskId === 'string' && event.task.metadata.taskId
+        ? event.task.metadata.taskId
+        : event.task.id
+      const runningShells = [...state.blocks].reverse().filter(isRunningShellBlock)
+      const targetBlock =
+        (taskToolCallId ? runningShells.find(block => block.call.id === taskToolCallId) : undefined)
+        ?? (taskId ? runningShells.find(block => block.call.id === taskId) : undefined)
+        ?? (!taskToolCallId
+          ? runningShells.find(block => !event.task.command || block.call.arguments?.command === event.task.command)
+          : undefined)
       if (!targetBlock || targetBlock.liveOutput === livePreview) return state
       return amend(state, targetBlock.id, block => block.kind === 'tool' ? { ...block, liveOutput: livePreview } : block)
     }

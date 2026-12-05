@@ -457,9 +457,13 @@ describe('print mode', () => {
 
     expect(validateJsonSchema({ verdict: 'pass', score: 100, findings: [{ file: 'src/cli.ts' }] }, schema)).toEqual([])
     expect(validateJsonSchema({ verdict: 'unknown', score: 1.5, findings: [{}] }, schema)).toEqual([
-      '$.verdict: value "unknown" is not in enum ["pass", "fail"]',
-      '$.score: expected type integer, got number',
-      '$.findings[0].file: missing required property',
+      'Invalid value for $.verdict: expected one of pass, fail',
+    ])
+    expect(validateJsonSchema({ verdict: 'pass', score: 1.5, findings: [{ file: 'src/cli.ts' }] }, schema)).toEqual([
+      'Invalid type for $.score: expected integer',
+    ])
+    expect(validateJsonSchema({ verdict: 'pass', score: 100, findings: [{}] }, schema)).toEqual([
+      'Missing required parameter: $.findings[0].file',
     ])
 
     // 1. Valid output matching schema -> exit 0 + structured_output
@@ -524,14 +528,13 @@ describe('print mode', () => {
     })
     expect(violationCode).toBe(1)
     expect(violationErr.text).toContain('$.score')
-    expect(violationErr.text).toContain('$.verdict')
     expect(JSON.parse(violationOut.text)).toMatchObject({ outcome: 'failed' })
 
     // 4. additionalProperties: false without declared properties rejects any non-empty object keys
     const emptyOnlySchema = { type: 'object', additionalProperties: false }
     expect(validateJsonSchema({}, emptyOnlySchema)).toEqual([])
     expect(validateJsonSchema({ unexpected: 1 }, emptyOnlySchema)).toEqual([
-      '$.unexpected: unexpected additional property',
+      'Unexpected parameter: $.unexpected',
     ])
 
     // 5. Strips ```json ... ``` markdown fences automatically without extra round-trip
